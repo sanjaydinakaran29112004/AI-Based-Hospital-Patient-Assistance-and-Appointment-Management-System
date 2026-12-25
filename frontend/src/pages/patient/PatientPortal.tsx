@@ -1,0 +1,461 @@
+import { useState, useEffect } from 'react';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useDispatch } from 'react-redux';
+import { CalendarCheck, CheckCircle2, Bell, CalendarPlus, Clock, CreditCard } from 'lucide-react';
+import api from '../../services/api';
+import { addToast } from '../../store/store';
+import { MetricCard, SkeletonLoader, EmptyState, StatusBadge, ConfirmDialog } from '../../components/UI';
+
+export function PatientDashboard() {
+  const { data, isLoading } = useQuery({
+    queryKey: ['patient-dashboard'],
+    queryFn: async () => (await api.get('/dashboard/stats')).data,
+  });
+
+  if (isLoading) return <SkeletonLoader rows={6} />;
+  const stats = data?.stats || {};
+  const recent = data?.recentAppointments || [];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Patient Dashboard</h1>
+          <p className="text-sm text-slate-500">Manage your appointments, live queue tokens, and invoices</p>
+        </div>
+        <Link to="/patient/book-appointment" className="px-4 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold inline-flex items-center gap-2 self-start">
+          <CalendarPlus className="w-4 h-4" /> Book Appointment
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <MetricCard label="Upcoming Appointments" value={stats.upcomingAppointments ?? 0} icon={CalendarCheck} />
+        <MetricCard label="Completed Visits" value={stats.completedAppointments ?? 0} icon={CheckCircle2} accent="text-emerald-700 bg-emerald-50" />
+        <MetricCard label="Unread Notifications" value={stats.unreadNotifications ?? 0} icon={Bell} accent="text-amber-700 bg-amber-50" />
+      </div>
+
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex justify-between items-center">
+          <h2 className="font-semibold text-slate-900">Recent Appointments</h2>
+          <Link to="/patient/appointments" className="text-xs font-semibold text-[#0F766E] hover:underline">View All</Link>
+        </div>
+        {recent.length === 0 ? (
+          <div className="p-6 text-sm text-slate-500 text-center">No appointments yet.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+                <tr>
+                  <th className="px-5 py-3">Ref ID</th>
+                  <th className="px-5 py-3">Doctor</th>
+                  <th className="px-5 py-3">Branch</th>
+                  <th className="px-5 py-3">Date & Slot</th>
+                  <th className="px-5 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {recent.map((a: any) => (
+                  <tr key={a._id}>
+                    <td className="px-5 py-3 font-medium">{a.appointmentRefId}</td>
+                    <td className="px-5 py-3">Dr. {a.doctor?.user?.name}</td>
+                    <td className="px-5 py-3">{a.branch?.name}</td>
+                    <td className="px-5 py-3">{a.appointmentDate} • {a.timeSlot}</td>
+                    <td className="px-5 py-3"><StatusBadge status={a.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function BookAppointmentPage() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
+  const [branchId, setBranchId] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
+  const [doctorId, setDoctorId] = useState(params.get('doctorId') || '');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [slot, setSlot] = useState('');
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const { data: branches = [] } = useQuery({ queryKey: ['branches'], queryFn: async () => (await api.get('/branches')).data.data || [] });
+  const { data: departments = [] } = useQuery({ queryKey: ['departments'], queryFn: async () => (await api.get('/departments')).data.data || [] });
+  const { data: doctors = [] } = useQuery({
+    queryKey: ['book-doctors', branchId, departmentId],
+    queryFn: async () => (await api.get('/doctors', { params: { branch: branchId, department: departmentId } })).data.data || [],
+  });
+  const { data: slotData, isFetching: loadingSlots } = useQuery({
+    queryKey: ['slots', doctorId, date],
+    enabled: Boolean(doctorId && date),
+    queryFn: async () => (await api.get(`/schedules/${doctorId}/slots`, { params: { date } })).data,
+  });
+
+  useEffect(() => {
+    if (!doctorId && doctors.length > 0) setDoctorId(doctors[0]._id);
+  }, [doctors, doctorId]);
+
+  const handleBook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slot) return dispatch(addToast({ message: 'Select an available time slot.', type: 'error' }));
+    setSubmitting(true);
+    try {
+      await api.post('/appointments', { doctorId, appointmentDate: date, timeSlot: slot, reasonForVisit: reason });
+      dispatch(addToast({ message: 'Appointment booked successfully!', type: 'success' }));
+      navigate('/patient/appointments');
+    } catch (err: any) {
+      dispatch(addToast({ message: err.response?.data?.message || 'Booking failed.', type: 'error' }));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <h1 className="text-2xl font-bold text-slate-900">Book an Appointment</h1>
+      <form onSubmit={handleBook} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">1. Filter by Branch</label>
+            <select value={branchId} onChange={(e) => { setBranchId(e.target.value); setDoctorId(''); }} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+              <option value="">All Branches</option>
+              {branches.map((b: any) => <option key={b._id} value={b._id}>{b.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">2. Filter by Department</label>
+            <select value={departmentId} onChange={(e) => { setDepartmentId(e.target.value); setDoctorId(''); }} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+              <option value="">All Departments</option>
+              {departments.map((d: any) => <option key={d._id} value={d._id}>{d.name}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">3. Select Doctor</label>
+          <select required value={doctorId} onChange={(e) => { setDoctorId(e.target.value); setSlot(''); }} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            <option value="">-- Choose Specialist --</option>
+            {doctors.map((d: any) => (
+              <option key={d._id} value={d._id}>Dr. {d.user?.name} ({d.department?.name} • {d.branch?.code} • ${d.consultationFee})</option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">4. Select Date</label>
+          <input type="date" required min={new Date().toISOString().slice(0, 10)} value={date} onChange={(e) => { setDate(e.target.value); setSlot(''); }} className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-2">5. Select Time Slot</label>
+          {loadingSlots ? <p className="text-sm text-slate-500">Loading slots...</p> : !(slotData?.slots?.length) ? (
+            <p className="text-sm text-amber-700 bg-amber-50 p-3 rounded-lg border border-amber-200">{slotData?.message || 'No slots available.'}</p>
+          ) : (
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+              {slotData.slots.map((s: any) => (
+                <button
+                  key={s.time}
+                  type="button"
+                  disabled={!s.available}
+                  onClick={() => setSlot(s.time)}
+                  className={`py-2 px-3 rounded-lg text-sm font-medium border ${
+                    !s.available ? 'bg-slate-100 text-slate-400 line-through cursor-not-allowed' : slot === s.time ? 'bg-[#0F766E] text-white border-[#0F766E]' : 'bg-white border-slate-300 hover:border-[#0F766E]'
+                  }`}
+                >
+                  {s.time}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">6. Reason for Visit</label>
+          <textarea rows={3} required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Administrative reason for consultation..." className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+        </div>
+
+        <button type="submit" disabled={submitting || !slot} className="px-6 py-2.5 bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 text-white text-sm font-semibold rounded-lg">
+          {submitting ? 'Booking...' : 'Confirm Appointment'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export function MyAppointmentsPage() {
+  const dispatch = useDispatch();
+  const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [cancelTarget, setCancelTarget] = useState<any>(null);
+  const [cancelReason, setCancelReason] = useState('');
+
+  const { data: appointments = [], isLoading } = useQuery({
+    queryKey: ['my-appointments', statusFilter],
+    queryFn: async () => (await api.get('/appointments', { params: statusFilter !== 'All' ? { status: statusFilter } : {} })).data.data || [],
+  });
+
+  const handleCancel = async () => {
+    if (!cancelReason.trim()) return dispatch(addToast({ message: 'Cancellation reason required.', type: 'error' }));
+    try {
+      await api.patch(`/appointments/${cancelTarget._id}/status`, { status: 'Cancelled', cancellationReason: cancelReason });
+      dispatch(addToast({ message: 'Appointment cancelled', type: 'success' }));
+      setCancelTarget(null);
+      setCancelReason('');
+      qc.invalidateQueries({ queryKey: ['my-appointments'] });
+    } catch (err: any) {
+      dispatch(addToast({ message: err.response?.data?.message || 'Failed to cancel', type: 'error' }));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold text-slate-900">My Appointments</h1>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+          {['All', 'Pending', 'Confirmed', 'Checked In', 'Waiting', 'In Progress', 'Completed', 'Cancelled'].map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+      </div>
+
+      {isLoading ? <SkeletonLoader /> : appointments.length === 0 ? <EmptyState title="No appointments found" /> : (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+              <tr>
+                <th className="px-5 py-3">Ref ID</th>
+                <th className="px-5 py-3">Doctor</th>
+                <th className="px-5 py-3">Branch</th>
+                <th className="px-5 py-3">Date & Slot</th>
+                <th className="px-5 py-3">Status</th>
+                <th className="px-5 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {appointments.map((a: any) => (
+                <tr key={a._id}>
+                  <td className="px-5 py-3 font-medium">{a.appointmentRefId}</td>
+                  <td className="px-5 py-3">Dr. {a.doctor?.user?.name}</td>
+                  <td className="px-5 py-3">{a.branch?.name}</td>
+                  <td className="px-5 py-3">{a.appointmentDate} • {a.timeSlot}</td>
+                  <td className="px-5 py-3"><StatusBadge status={a.status} /></td>
+                  <td className="px-5 py-3 text-right space-x-2">
+                    {/* TODO: [INTERN TASK 04] Add Reschedule button and slot selection modal */}
+                    {['Pending', 'Confirmed'].includes(a.status) && (
+                      <button onClick={() => setCancelTarget(a)} className="text-xs font-semibold text-rose-600 hover:underline">Cancel</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        title="Cancel Appointment"
+        message={`Cancel ${cancelTarget?.appointmentRefId}?`}
+        variant="danger"
+        onConfirm={handleCancel}
+        onCancel={() => { setCancelTarget(null); setCancelReason(''); }}
+      >
+        <textarea rows={3} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Cancellation reason..." className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+export function PatientQueuePage() {
+  const { data: tokens = [], isLoading } = useQuery({
+    queryKey: ['patient-queue'],
+    queryFn: async () => (await api.get('/queue')).data.data || [],
+  });
+  return (
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2"><Clock className="w-6 h-6 text-[#0F766E]" /> Live Queue Status</h1>
+      {isLoading ? <SkeletonLoader /> : tokens.length === 0 ? <EmptyState title="No active queue tokens today" description="Your token appears here after reception check-in." /> : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {tokens.map((t: any) => (
+            <div key={t._id} className="bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between">
+              <div>
+                <p className="text-xs text-slate-500">{t.branch?.name} • {t.appointment?.appointmentRefId}</p>
+                <p className="text-2xl font-bold text-[#0F766E] mt-1">{t.tokenNumber}</p>
+                <p className="text-xs text-slate-600 mt-1">Dr. {t.doctor?.user?.name} • Est. Wait: {t.estimatedWaitMinutes} mins</p>
+              </div>
+              <StatusBadge status={t.status} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PatientInvoicesPage() {
+  const dispatch = useDispatch();
+  const qc = useQueryClient();
+  const { data: invoices = [], isLoading } = useQuery({
+    queryKey: ['patient-invoices'],
+    queryFn: async () => (await api.get('/billing/invoices')).data.data || [],
+  });
+
+  const handlePay = async (id: string) => {
+    try {
+      await api.post(`/billing/invoices/${id}/pay`, { method: 'Card (Simulated)' });
+      dispatch(addToast({ message: 'Simulated payment recorded!', type: 'success' }));
+      qc.invalidateQueries({ queryKey: ['patient-invoices'] });
+    } catch (err: any) {
+      dispatch(addToast({ message: err.response?.data?.message || 'Payment failed', type: 'error' }));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2"><CreditCard className="w-6 h-6 text-[#0F766E]" /> My Invoices</h1>
+      {isLoading ? <SkeletonLoader /> : invoices.length === 0 ? <EmptyState title="No invoices found" /> : (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+              <tr>
+                <th className="px-5 py-3">Invoice #</th>
+                <th className="px-5 py-3">Appointment</th>
+                <th className="px-5 py-3">Amount</th>
+                <th className="px-5 py-3">Status</th>
+                <th className="px-5 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {invoices.map((inv: any) => (
+                <tr key={inv._id}>
+                  <td className="px-5 py-3 font-medium">{inv.invoiceNumber}</td>
+                  <td className="px-5 py-3">{inv.appointment?.appointmentRefId}</td>
+                  <td className="px-5 py-3 font-semibold">${inv.totalAmount}</td>
+                  <td className="px-5 py-3"><StatusBadge status={inv.paymentStatus} /></td>
+                  <td className="px-5 py-3 text-right">
+                    {inv.paymentStatus !== 'Paid' && (
+                      <button onClick={() => handlePay(inv._id)} className="text-xs font-semibold text-[#0F766E] hover:underline">
+                        Pay (Simulated)
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PatientProfilePage() {
+  const dispatch = useDispatch();
+  const [form, setForm] = useState<any>({ name: '', email: '', phone: '', address: '', bloodGroup: 'Unknown', allergies: '' });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api.get('/patients/me').then((r) => {
+      const p = r.data.data;
+      setForm({
+        name: p.user?.name || '',
+        email: p.user?.email || '',
+        phone: p.user?.phone || '',
+        address: p.address || '',
+        bloodGroup: p.bloodGroup || 'Unknown',
+        allergies: p.allergies || '',
+      });
+    }).finally(() => setLoading(false));
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await api.put('/patients/me', form);
+    dispatch(addToast({ message: 'Profile updated!', type: 'success' }));
+  };
+
+  if (loading) return <SkeletonLoader />;
+  return (
+    <div className="max-w-2xl space-y-6">
+      <h1 className="text-2xl font-bold text-slate-900">My Profile</h1>
+      <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+        <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Full Name" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+        <input disabled value={form.email} className="w-full px-3 py-2 text-sm border border-slate-200 bg-slate-50 rounded-lg text-slate-500" />
+        <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Phone" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+        <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Address" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+        <button type="submit" className="px-5 py-2.5 bg-[#0F766E] text-white text-sm font-semibold rounded-lg">Save Changes</button>
+      </form>
+    </div>
+  );
+}
+
+export function PatientFeedbackTicketsPage({ mode }: { mode: 'feedback' | 'tickets' }) {
+  const dispatch = useDispatch();
+  const qc = useQueryClient();
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [subject, setSubject] = useState('');
+  const [category, setCategory] = useState('General');
+
+  const { data: items = [], isLoading } = useQuery({
+    queryKey: [mode],
+    queryFn: async () => (await api.get(`/${mode}`)).data.data || [],
+  });
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mode === 'feedback') {
+      await api.post('/feedback', { rating, comment });
+      setComment('');
+      dispatch(addToast({ message: 'Feedback submitted!', type: 'success' }));
+    } else {
+      await api.post('/tickets', { subject, category, message: comment });
+      setSubject('');
+      setComment('');
+      dispatch(addToast({ message: 'Support ticket created!', type: 'success' }));
+    }
+    qc.invalidateQueries({ queryKey: [mode] });
+  };
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <h1 className="text-2xl font-bold text-slate-900">{mode === 'feedback' ? 'Patient Feedback' : 'Support Tickets'}</h1>
+      <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
+        {mode === 'feedback' ? (
+          <select value={rating} onChange={(e) => setRating(Number(e.target.value))} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r} Stars</option>)}
+          </select>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Ticket Subject" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            <select value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+              {['Appointment', 'Billing', 'Account', 'General'].map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+        )}
+        <textarea required rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={mode === 'feedback' ? 'Share your experience...' : 'Describe your request...'} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+        <button type="submit" className="px-5 py-2 bg-[#0F766E] text-white text-sm font-semibold rounded-lg">Submit</button>
+      </form>
+
+      {isLoading ? <SkeletonLoader /> : (
+        <div className="space-y-3">
+          {items.map((it: any) => (
+            <div key={it._id} className="bg-white rounded-xl border border-slate-200 p-4 flex justify-between items-center">
+              <div>
+                <p className="font-semibold text-sm text-slate-900">{mode === 'feedback' ? `Rating: ${it.rating}/5` : `${it.ticketRef} — ${it.subject}`}</p>
+                <p className="text-xs text-slate-600 mt-1">{it.comment || it.category}</p>
+              </div>
+              <StatusBadge status={it.status} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
