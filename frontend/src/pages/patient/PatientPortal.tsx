@@ -15,6 +15,8 @@ import {
   AnalyticsLineChart,
   AnalyticsDonutChart,
 } from '../../components/DashboardCharts';
+import { SupportTicketsPage } from '../shared/SupportTicketsPage';
+import { PatientFeedbackPage } from '../shared/FeedbackManagementPage';
 
 export function PatientDashboard() {
   const [range, setRange] = useState<DateRangeKey>('30d');
@@ -666,125 +668,6 @@ export function PatientProfilePage() {
 }
 
 export function PatientFeedbackTicketsPage({ mode }: { mode: 'feedback' | 'tickets' }) {
-  const dispatch = useDispatch();
-  const qc = useQueryClient();
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState('');
-  const [subject, setSubject] = useState('');
-  const [category, setCategory] = useState('General');
-  const [activeTicket, setActiveTicket] = useState<any>(null);
-  const [replyText, setReplyText] = useState('');
-
-  const { data: items = [], isLoading } = useQuery({
-    queryKey: [mode],
-    queryFn: async () => (await api.get(`/${mode}`)).data.data || [],
-  });
-
-  const openTicket = async (id: string) => {
-    try {
-      const res = await api.get(`/tickets/${id}`);
-      setActiveTicket(res.data.data);
-    } catch (err: any) {
-      dispatch(addToast({ message: err.response?.data?.message || 'Failed to load ticket', type: 'error' }));
-    }
-  };
-
-  const sendReply = async () => {
-    if (!replyText.trim() || !activeTicket) return;
-    try {
-      await api.post(`/tickets/${activeTicket._id}/reply`, { message: replyText });
-      setReplyText('');
-      openTicket(activeTicket._id);
-    } catch (err: any) {
-      dispatch(addToast({ message: err.response?.data?.message || 'Failed to send reply', type: 'error' }));
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (mode === 'feedback') {
-      await api.post('/feedback', { rating, comment });
-      setComment('');
-      dispatch(addToast({ message: 'Feedback submitted!', type: 'success' }));
-    } else {
-      await api.post('/tickets', { subject, category, message: comment });
-      setSubject('');
-      setComment('');
-      dispatch(addToast({ message: 'Support ticket created!', type: 'success' }));
-    }
-    qc.invalidateQueries({ queryKey: [mode] });
-  };
-
-  return (
-    <div className="max-w-3xl space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">{mode === 'feedback' ? 'Patient Feedback' : 'Support Tickets'}</h1>
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
-        {mode === 'feedback' ? (
-          <select value={rating} onChange={(e) => setRating(Number(e.target.value))} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-            {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r} Stars</option>)}
-          </select>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Ticket Subject" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-              {['Appointment', 'Billing', 'Account', 'General'].map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </div>
-        )}
-        <textarea required rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={mode === 'feedback' ? 'Share your experience...' : 'Describe your request...'} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-        <button type="submit" className="px-5 py-2 bg-[#0F766E] text-white text-sm font-semibold rounded-lg">Submit</button>
-      </form>
-
-      {isLoading ? <SkeletonLoader /> : (
-        <div className="space-y-3">
-          {items.map((it: any) => (
-            <div key={it._id} className="bg-white rounded-xl border border-slate-200 p-4 flex justify-between items-center gap-4">
-              <div>
-                <p className="font-semibold text-sm text-slate-900">{mode === 'feedback' ? `Rating: ${it.rating}/5` : `${it.ticketRef} — ${it.subject}`}</p>
-                <p className="text-xs text-slate-600 mt-1">{it.comment || it.category}</p>
-              </div>
-              <div className="flex items-center gap-3 shrink-0">
-                <StatusBadge status={it.status} />
-                {mode === 'tickets' && (
-                  <button
-                    type="button"
-                    onClick={() => openTicket(it._id)}
-                    className="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  >
-                    View Details
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <ConfirmDialog
-        open={Boolean(activeTicket)}
-        title={`${activeTicket?.ticketRef || ''} — ${activeTicket?.subject || ''}`}
-        message={`Status: ${activeTicket?.status || ''}`}
-        confirmLabel="Send Reply"
-        onConfirm={sendReply}
-        onCancel={() => { setActiveTicket(null); setReplyText(''); }}
-      >
-        {activeTicket && (
-          <div className="space-y-3">
-            <div className="max-h-40 overflow-y-auto space-y-1.5 text-xs">
-              {(activeTicket.messages || []).length === 0 ? (
-                <p className="text-slate-500">No messages yet.</p>
-              ) : (
-                activeTicket.messages.map((m: any) => (
-                  <div key={m._id} className="p-2 rounded bg-slate-50 border border-slate-200">
-                    <strong>{m.sender?.name || 'User'}:</strong> {m.message}
-                  </div>
-                ))
-              )}
-            </div>
-            <textarea rows={2} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Write a reply..." className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-          </div>
-        )}
-      </ConfirmDialog>
-    </div>
-  );
+  if (mode === 'tickets') return <SupportTicketsPage />;
+  return <PatientFeedbackPage />;
 }

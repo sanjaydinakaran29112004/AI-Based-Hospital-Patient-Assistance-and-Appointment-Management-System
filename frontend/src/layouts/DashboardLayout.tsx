@@ -56,6 +56,7 @@ const ROLE_MENUS: Record<UserRole, { to: string; label: string; icon: any }[]> =
     { to: '/doctor/queue', label: 'Patient Queue', icon: Users },
     { to: '/doctor/availability', label: 'Weekly Schedule', icon: CalendarPlus },
     { to: '/doctor/profile', label: 'My Profile', icon: User },
+    { to: '/doctor/tickets', label: 'Support Tickets', icon: Ticket },
     { to: '/doctor/notifications', label: 'Notifications', icon: Bell },
   ],
   receptionist: [
@@ -64,6 +65,7 @@ const ROLE_MENUS: Record<UserRole, { to: string; label: string; icon: any }[]> =
     { to: '/reception/book', label: 'Book Appointment', icon: CalendarPlus },
     { to: '/reception/checkin', label: 'Check-In & Queue', icon: Clock },
     { to: '/reception/billing', label: 'Billing & Invoices', icon: CreditCard },
+    { to: '/reception/tickets', label: 'Support Tickets', icon: Ticket },
     { to: '/reception/notifications', label: 'Notifications', icon: Bell },
   ],
   patient: [

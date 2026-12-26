@@ -23,22 +23,38 @@ import { asyncHandler } from '../../common/asyncHandler';
 import { ROLE_PERMISSIONS } from '../../common/permissions';
 import { protect, authorizeRoles, getBranchScope, AuthRequest } from '../../middleware/auth.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
+import { createAndEmitNotification } from '../../services/notification.service';
 
 const router = Router();
 
 const feedbackCreateSchema = z.object({
   rating: z.coerce.number().int().min(1).max(5),
   comment: z.string().trim().min(2).max(1000),
-  appointment: z.string().optional(),
-  branch: z.string().optional(),
+  category: z.enum(['Doctor Consultation', 'Nursing & Staff', 'Appointment & Queue', 'Billing', 'Facilities', 'General']).optional().default('General'),
+  doctor: z.string().optional().nullable(),
+  department: z.string().optional().nullable(),
+  appointment: z.string().optional().nullable(),
+  branch: z.string().optional().nullable(),
 });
+
+const ALLOWED_ATTACHMENT_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf', 'text/plain'];
 
 const ticketCreateSchema = z.object({
   subject: z.string().trim().min(3).max(200),
-  category: z.enum(['Appointment', 'Billing', 'Account', 'General']).optional().default('General'),
-  priority: z.enum(['Low', 'Medium', 'High']).optional().default('Medium'),
-  branch: z.string().optional(),
-  message: z.string().trim().max(2000).optional(),
+  description: z.string().trim().max(4000).optional(),
+  category: z.enum(['Appointment', 'Billing', 'Account', 'Technical', 'General']).optional().default('General'),
+  priority: z.enum(['Low', 'Medium', 'High', 'Urgent']).optional().default('Medium'),
+  branch: z.string().optional().nullable(),
+  message: z.string().trim().max(4000).optional(),
+  attachment: z
+    .object({
+      filename: z.string().trim().min(1).max(160),
+      mimeType: z.string(),
+      size: z.number().int().min(1).max(2 * 1024 * 1024),
+      dataUrl: z.string().min(1),
+    })
+    .optional()
+    .nullable(),
 });
 
 const settingsUpdateSchema = z.object({
@@ -154,6 +170,92 @@ router.put('/notifications/preferences', protect, asyncHandler(async (req: AuthR
 }));
 
 // --- Feedback ---
+router.get('/feedback/analytics', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res) => {
+  const branchId = getBranchScope(req.user, req.query.branch ? String(req.query.branch) : undefined);
+  const match: any = branchId ? { branch: new mongoose.Types.ObjectId(branchId) } : {};
+
+  const [summaryAgg, ratingDist, monthlyTrends, categoryRatings, branchComparison] = await Promise.all([
+    Feedback.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: null,
+          totalFeedback: { $sum: 1 },
+          averageRating: { $avg: '$rating' },
+          positiveCount: { $sum: { $cond: [{ $gte: ['$rating', 4] }, 1, 0] } },
+          neutralCount: { $sum: { $cond: [{ $eq: ['$rating', 3] }, 1, 0] } },
+          negativeCount: { $sum: { $cond: [{ $lte: ['$rating', 2] }, 1, 0] } },
+          pendingCount: { $sum: { $cond: [{ $eq: ['$status', 'Pending Review'] }, 1, 0] } },
+          reviewedCount: { $sum: { $cond: [{ $in: ['$status', ['Reviewed', 'Approved', 'Resolved']] }, 1, 0] } },
+        },
+      },
+    ]),
+    Feedback.aggregate([
+      { $match: match },
+      { $group: { _id: '$rating', count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, rating: { $concat: [{ $toString: '$_id' }, ' ★'] }, count: 1 } },
+    ]),
+    Feedback.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
+          count: { $sum: 1 },
+          avgRating: { $avg: '$rating' },
+        },
+      },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, period: '$_id', count: 1, avgRating: { $round: ['$avgRating', 2] } } },
+    ]),
+    Feedback.aggregate([
+      { $match: match },
+      { $group: { _id: '$category', count: { $sum: 1 }, avgRating: { $avg: '$rating' } } },
+      { $project: { _id: 0, name: '$_id', count: 1, avgRating: { $round: ['$avgRating', 2] } } },
+    ]),
+    req.user!.role === 'super_admin' && !branchId
+      ? Feedback.aggregate([
+          { $match: { branch: { $ne: null } } },
+          { $group: { _id: '$branch', count: { $sum: 1 }, avgRating: { $avg: '$rating' } } },
+          { $lookup: { from: 'hospitalbranches', localField: '_id', foreignField: '_id', as: 'b' } },
+          { $unwind: '$b' },
+          { $project: { _id: 0, name: '$b.code', count: 1, avgRating: { $round: ['$avgRating', 2] } } },
+        ])
+      : Promise.resolve([]),
+  ]);
+
+  const s = summaryAgg[0] || {
+    totalFeedback: 0,
+    averageRating: 0,
+    positiveCount: 0,
+    neutralCount: 0,
+    negativeCount: 0,
+    pendingCount: 0,
+    reviewedCount: 0,
+  };
+
+  res.status(200).json({
+    success: true,
+    data: {
+      totalFeedback: s.totalFeedback,
+      averageRating: Math.round((s.averageRating || 0) * 10) / 10,
+      positiveCount: s.positiveCount,
+      negativeCount: s.negativeCount,
+      pendingCount: s.pendingCount,
+      reviewedCount: s.reviewedCount,
+      ratingDistribution: ratingDist,
+      monthlyTrends,
+      categoryRatings,
+      branchComparison,
+      sentimentBreakdown: [
+        { name: 'Positive (4-5★)', value: s.positiveCount },
+        { name: 'Neutral (3★)', value: s.neutralCount },
+        { name: 'Negative (1-2★)', value: s.negativeCount },
+      ].filter((x) => x.value > 0),
+    },
+  });
+}));
+
 router.get('/feedback', protect, asyncHandler(async (req: AuthRequest, res, next) => {
   const filter: any = {};
   if (req.user!.role === 'patient') {
@@ -166,116 +268,422 @@ router.get('/feedback', protect, asyncHandler(async (req: AuthRequest, res, next
   } else {
     return next(new AppError('Forbidden: insufficient privileges to view feedback.', 403));
   }
-  const items = await Feedback.find(filter)
+
+  if (req.query.rating && req.query.rating !== 'All') filter.rating = Number(req.query.rating);
+  if (req.query.category && req.query.category !== 'All') filter.category = req.query.category;
+  if (req.query.status && req.query.status !== 'All') filter.status = req.query.status;
+
+  const sortMode = String(req.query.sort || 'newest');
+  const sortObj: any =
+    sortMode === 'oldest'
+      ? { createdAt: 1 }
+      : sortMode === 'highest'
+      ? { rating: -1, createdAt: -1 }
+      : sortMode === 'lowest'
+      ? { rating: 1, createdAt: -1 }
+      : { createdAt: -1 };
+
+  let items = await Feedback.find(filter)
     .populate({ path: 'patient', populate: { path: 'user', select: 'name' } })
-    .populate('branch', 'name')
-    .sort({ createdAt: -1 });
+    .populate('branch', 'name code')
+    .populate({ path: 'doctor', populate: { path: 'user', select: 'name' } })
+    .populate('department', 'name')
+    .populate('appointment', 'appointmentRefId appointmentDate')
+    .sort(sortObj);
+
+  const search = String(req.query.search || '').trim().toLowerCase();
+  if (search) {
+    items = items.filter(
+      (it: any) =>
+        it.comment?.toLowerCase().includes(search) ||
+        it.patient?.user?.name?.toLowerCase().includes(search) ||
+        it.category?.toLowerCase().includes(search)
+    );
+  }
+
   res.status(200).json({ success: true, data: items });
 }));
+
 router.post('/feedback', protect, authorizeRoles('patient'), validateBody(feedbackCreateSchema), asyncHandler(async (req: AuthRequest, res, next) => {
   const patient = await Patient.findOne({ user: req.user!._id });
   if (!patient) return next(new AppError('Patient profile not found.', 404));
-  const { rating, comment, appointment, branch } = req.body;
+  const { rating, comment, category, doctor, department, appointment, branch } = req.body;
+
+  let resolvedBranch: any = branch || patient.primaryBranch || null;
+  let resolvedDoctor: any = doctor || null;
+  let resolvedDepartment: any = department || null;
+
+  if (appointment) {
+    const apt = await Appointment.findOne({ _id: appointment, patient: patient._id });
+    if (apt) {
+      resolvedBranch = apt.branch || resolvedBranch;
+      resolvedDoctor = resolvedDoctor || apt.doctor;
+      resolvedDepartment = resolvedDepartment || apt.department;
+    }
+  } else if (doctor) {
+    const doc = await Doctor.findById(doctor).select('branch department');
+    if (doc) {
+      resolvedBranch = doc.branch || resolvedBranch;
+      resolvedDepartment = resolvedDepartment || doc.department;
+    }
+  }
+
   const item = await Feedback.create({
     rating,
     comment,
+    category,
     ...(appointment && { appointment }),
-    ...(branch && { branch }),
+    ...(resolvedDoctor && { doctor: resolvedDoctor }),
+    ...(resolvedDepartment && { department: resolvedDepartment }),
+    ...(resolvedBranch && { branch: resolvedBranch }),
     patient: patient._id,
+    moderationHistory: [
+      {
+        action: 'Feedback Submitted',
+        by: req.user!._id,
+        byName: req.user!.name,
+        note: `Rating: ${rating}/5, Category: ${category}`,
+      },
+    ],
   });
   res.status(201).json({ success: true, message: 'Feedback submitted', data: item });
 }));
+
 router.patch('/feedback/:id/status', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res, next) => {
-  const status = String(req.body.status || '');
-  if (!['Pending Review', 'Approved', 'Archived'].includes(status)) {
+  const status = req.body.status ? String(req.body.status) : '';
+  const allowedStatuses = ['Pending Review', 'Reviewed', 'Approved', 'Resolved', 'Hidden', 'Archived'];
+  if (status && !allowedStatuses.includes(status)) {
     return next(new AppError('Invalid feedback status.', 400));
   }
-  const fb = await Feedback.findById(req.params.id);
+  const fb: any = await Feedback.findById(req.params.id).populate('patient');
   if (!fb) return next(new AppError('Feedback not found.', 404));
   if (req.user!.role === 'hospital_admin') {
     const branchScope = getBranchScope(req.user);
-    if (fb.branch && fb.branch.toString() !== branchScope) {
+    if (!fb.branch || fb.branch.toString() !== branchScope) {
       return next(new AppError('Forbidden: feedback belongs to another branch.', 403));
     }
   }
-  fb.status = status as any;
+
+  const notes: string[] = [];
+  if (status && status !== fb.status) {
+    notes.push(`Status: ${fb.status} → ${status}`);
+    fb.status = status;
+    if (status === 'Hidden') fb.isPublic = false;
+    else if (status === 'Approved') fb.isPublic = true;
+  }
+  if (req.body.isPublic !== undefined) {
+    fb.isPublic = Boolean(req.body.isPublic);
+    notes.push(`Public display: ${fb.isPublic ? 'Visible' : 'Hidden'}`);
+  }
+  if (req.body.adminReply !== undefined) {
+    fb.adminReply = String(req.body.adminReply || '').trim();
+    if (fb.adminReply) notes.push('Admin reply recorded');
+  }
+  if (req.body.correctiveAction !== undefined) {
+    fb.correctiveAction = String(req.body.correctiveAction || '').trim();
+    if (fb.correctiveAction) notes.push('Corrective action recorded');
+  }
+
+  if (notes.length > 0) {
+    fb.moderationHistory.push({
+      action: 'Feedback Moderated',
+      by: req.user!._id,
+      byName: req.user!.name,
+      note: notes.join(' • '),
+    });
+  }
+
   await fb.save();
-  res.status(200).json({ success: true, message: 'Feedback status updated', data: fb });
+
+  if (fb.patient?.user && (req.body.adminReply || status === 'Resolved')) {
+    await createAndEmitNotification({
+      userId: fb.patient.user.toString(),
+      title: status === 'Resolved' ? 'Your Feedback Has Been Resolved' : 'Hospital Response to Your Feedback',
+      message: fb.adminReply || `Thank you for your feedback. Status updated to ${fb.status}.`,
+      type: 'system',
+      entityType: 'Feedback',
+      entityId: fb._id.toString(),
+    });
+  }
+
+  res.status(200).json({ success: true, message: 'Feedback updated', data: fb });
 }));
 
 // --- Support Tickets ---
-router.get('/tickets', protect, asyncHandler(async (req: AuthRequest, res, next) => {
+router.get('/tickets/analytics', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res) => {
+  const branchId = getBranchScope(req.user, req.query.branch ? String(req.query.branch) : undefined);
+  const match: any = branchId ? { branch: new mongoose.Types.ObjectId(branchId) } : {};
+
+  const [statusCounts, byCategory, monthlyTrends, resolvedDocs] = await Promise.all([
+    SupportTicket.aggregate([{ $match: match }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+    SupportTicket.aggregate([{ $match: match }, { $group: { _id: '$category', count: { $sum: 1 } } }, { $project: { _id: 0, name: '$_id', count: 1 } }]),
+    SupportTicket.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
+          created: { $sum: 1 },
+          resolved: { $sum: { $cond: [{ $in: ['$status', ['Resolved', 'Closed']] }, 1, 0] } },
+        },
+      },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, period: '$_id', created: 1, resolved: 1 } },
+    ]),
+    SupportTicket.find({ ...match, resolvedAt: { $ne: null } }).select('createdAt resolvedAt').lean(),
+  ]);
+
+  const countMap: Record<string, number> = {};
+  let totalTickets = 0;
+  for (const row of statusCounts) {
+    countMap[row._id] = row.count;
+    totalTickets += row.count;
+  }
+
+  let avgResolutionHours = 0;
+  if (resolvedDocs.length > 0) {
+    const totalMs = resolvedDocs.reduce((sum: number, d: any) => sum + Math.max(0, new Date(d.resolvedAt).getTime() - new Date(d.createdAt).getTime()), 0);
+    avgResolutionHours = Math.round((totalMs / resolvedDocs.length / (1000 * 60 * 60)) * 10) / 10;
+  }
+
+  res.status(200).json({
+    success: true,
+    data: {
+      totalTickets,
+      openTickets: countMap['Open'] || 0,
+      inProgressTickets: countMap['In Progress'] || 0,
+      pendingTickets: countMap['Pending'] || 0,
+      resolvedTickets: countMap['Resolved'] || 0,
+      closedTickets: countMap['Closed'] || 0,
+      avgResolutionHours,
+      byCategory,
+      monthlyTrends,
+    },
+  });
+}));
+
+router.get('/tickets/staff', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res) => {
+  const branchId = getBranchScope(req.user, req.query.branch ? String(req.query.branch) : undefined);
+  const filter: any = { isActive: true, role: { $in: ['hospital_admin', 'receptionist', 'super_admin'] } };
+  if (req.user!.role === 'hospital_admin') {
+    filter.role = { $in: ['hospital_admin', 'receptionist'] };
+    filter.assignedBranch = branchId;
+  } else if (branchId) {
+    filter.$or = [{ assignedBranch: branchId }, { role: 'super_admin' }];
+  }
+  const staff = await User.find(filter).select('name email role assignedBranch').sort({ name: 1 });
+  res.status(200).json({ success: true, data: staff });
+}));
+
+router.get('/tickets', protect, asyncHandler(async (req: AuthRequest, res) => {
   const filter: any = {};
-  if (req.user!.role === 'patient') {
+  if (['patient', 'doctor', 'receptionist'].includes(req.user!.role)) {
     filter.user = req.user!._id;
-  } else if (req.user!.role === 'hospital_admin' || req.user!.role === 'receptionist') {
+  } else if (req.user!.role === 'hospital_admin') {
     filter.branch = getBranchScope(req.user);
   } else if (req.user!.role === 'super_admin') {
     if (req.query.branch) filter.branch = req.query.branch;
-  } else {
-    return next(new AppError('Forbidden: insufficient privileges to view support tickets.', 403));
   }
-  const tickets = await SupportTicket.find(filter).populate('user', 'name email').populate('branch', 'name code').sort({ createdAt: -1 });
+
+  if (req.query.category && req.query.category !== 'All') filter.category = req.query.category;
+  if (req.query.priority && req.query.priority !== 'All') filter.priority = req.query.priority;
+  if (req.query.status && req.query.status !== 'All') filter.status = req.query.status;
+
+  const tickets = await SupportTicket.find(filter)
+    .populate('user', 'name email role')
+    .populate('branch', 'name code')
+    .populate('assignedTo', 'name email role')
+    .sort({ createdAt: -1 });
   res.status(200).json({ success: true, data: tickets });
 }));
-router.post('/tickets', protect, validateBody(ticketCreateSchema), asyncHandler(async (req: AuthRequest, res) => {
-  const { subject, category, priority, branch, message } = req.body;
+
+router.post('/tickets', protect, authorizeRoles('patient', 'doctor', 'receptionist', 'hospital_admin', 'super_admin'), validateBody(ticketCreateSchema), asyncHandler(async (req: AuthRequest, res, next) => {
+  const { subject, description, category, priority, branch, message, attachment } = req.body;
+
+  if (attachment) {
+    if (!ALLOWED_ATTACHMENT_MIMES.includes(attachment.mimeType)) {
+      return next(new AppError('Unsupported attachment file type. Allowed: PNG, JPG, WEBP, PDF, TXT.', 400));
+    }
+    if (!attachment.dataUrl.startsWith(`data:${attachment.mimeType};base64,`)) {
+      return next(new AppError('Invalid attachment encoding.', 400));
+    }
+  }
+
+  let effectiveBranch: any = null;
+  if (['hospital_admin', 'doctor', 'receptionist'].includes(req.user!.role)) {
+    effectiveBranch = getBranchScope(req.user);
+  } else if (req.user!.role === 'patient') {
+    if (branch) {
+      effectiveBranch = branch;
+    } else {
+      const pat = await Patient.findOne({ user: req.user!._id }).select('primaryBranch');
+      effectiveBranch = pat?.primaryBranch || null;
+    }
+  } else {
+    effectiveBranch = branch || null;
+  }
+
+  const bodyText = (description || message || '').trim();
   const ticket = await SupportTicket.create({
     subject,
+    description: bodyText,
     category,
     priority,
-    branch: branch || req.user?.assignedBranch || undefined,
+    branch: effectiveBranch || undefined,
     user: req.user!._id,
+    ...(attachment && { attachment }),
+    history: [
+      {
+        action: 'Ticket Created',
+        by: req.user!._id,
+        byName: req.user!.name,
+        note: `Priority: ${priority}, Category: ${category}`,
+      },
+    ],
   });
-  if (message) {
-    await TicketMessage.create({ ticket: ticket._id, sender: req.user!._id, message });
+
+  if (bodyText) {
+    await TicketMessage.create({ ticket: ticket._id, sender: req.user!._id, message: bodyText });
   }
+
+  await createAndEmitNotification({
+    userId: req.user!._id.toString(),
+    title: `Support Ticket Created (${ticket.ticketRef})`,
+    message: `Your support ticket "${ticket.subject}" has been logged with ${priority} priority.`,
+    type: 'ticket',
+    entityType: 'SupportTicket',
+    entityId: ticket._id.toString(),
+  });
+
   res.status(201).json({ success: true, message: 'Support ticket created', data: ticket });
 }));
+
 router.get('/tickets/:id', protect, asyncHandler(async (req: AuthRequest, res, next) => {
-  const ticket = await SupportTicket.findById(req.params.id).populate('user', 'name email');
+  const ticket = await SupportTicket.findById(req.params.id)
+    .populate('user', 'name email role')
+    .populate('branch', 'name code')
+    .populate('assignedTo', 'name email role');
   if (!ticket) return next(new AppError('Support ticket not found.', 404));
-  if (req.user!.role === 'patient' && ticket.user._id.toString() !== req.user!._id.toString()) {
-    return next(new AppError('Forbidden.', 403));
+
+  if (['patient', 'doctor', 'receptionist'].includes(req.user!.role) && ticket.user._id.toString() !== req.user!._id.toString()) {
+    return next(new AppError('Forbidden: you can only view your own tickets.', 403));
   }
-  if ((req.user!.role === 'hospital_admin' || req.user!.role === 'receptionist') && ticket.branch) {
-    if (ticket.branch.toString() !== getBranchScope(req.user)) {
+  if (req.user!.role === 'hospital_admin') {
+    if (!ticket.branch || ticket.branch._id.toString() !== getBranchScope(req.user)) {
       return next(new AppError('Forbidden: ticket belongs to another branch.', 403));
     }
   }
   const messages = await TicketMessage.find({ ticket: ticket._id }).populate('sender', 'name role').sort({ createdAt: 1 });
   res.status(200).json({ success: true, data: { ...ticket.toObject(), messages } });
 }));
+
 router.post('/tickets/:id/reply', protect, asyncHandler(async (req: AuthRequest, res, next) => {
   const msgText = String(req.body.message || '').trim();
   if (!msgText) return next(new AppError('Reply message is required.', 400));
   const ticket = await SupportTicket.findById(req.params.id);
   if (!ticket) return next(new AppError('Support ticket not found.', 404));
-  if (req.user!.role === 'patient' && ticket.user.toString() !== req.user!._id.toString()) {
+
+  if (['patient', 'doctor', 'receptionist'].includes(req.user!.role) && ticket.user.toString() !== req.user!._id.toString()) {
     return next(new AppError('Forbidden.', 403));
   }
-  if ((req.user!.role === 'hospital_admin' || req.user!.role === 'receptionist') && ticket.branch) {
-    if (ticket.branch.toString() !== getBranchScope(req.user)) {
-      return next(new AppError('Forbidden.', 403));
+  if (req.user!.role === 'hospital_admin') {
+    if (!ticket.branch || ticket.branch.toString() !== getBranchScope(req.user)) {
+      return next(new AppError('Forbidden: ticket belongs to another branch.', 403));
     }
   }
+
   const reply = await TicketMessage.create({ ticket: ticket._id, sender: req.user!._id, message: msgText });
+  ticket.history.push({
+    action: 'Reply Added',
+    by: req.user!._id,
+    byName: req.user!.name,
+    note: msgText.slice(0, 140),
+  });
+  await ticket.save();
+
+  if (ticket.user.toString() !== req.user!._id.toString()) {
+    await createAndEmitNotification({
+      userId: ticket.user.toString(),
+      title: `New Reply on ${ticket.ticketRef}`,
+      message: `${req.user!.name} replied to "${ticket.subject}".`,
+      type: 'ticket',
+      entityType: 'SupportTicket',
+      entityId: ticket._id.toString(),
+    });
+  }
+
   res.status(201).json({ success: true, data: reply });
 }));
+
 router.patch('/tickets/:id/status', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res, next) => {
-  const status = String(req.body.status || '');
-  if (!['Open', 'In Progress', 'Resolved', 'Closed'].includes(status)) {
+  const status = req.body.status ? String(req.body.status) : '';
+  if (status && !['Open', 'In Progress', 'Pending', 'Resolved', 'Closed'].includes(status)) {
     return next(new AppError('Invalid ticket status.', 400));
   }
   const ticket = await SupportTicket.findById(req.params.id);
   if (!ticket) return next(new AppError('Support ticket not found.', 404));
-  if (req.user!.role === 'hospital_admin' && ticket.branch && ticket.branch.toString() !== getBranchScope(req.user)) {
-    return next(new AppError('Forbidden.', 403));
+  if (req.user!.role === 'hospital_admin') {
+    if (!ticket.branch || ticket.branch.toString() !== getBranchScope(req.user)) {
+      return next(new AppError('Forbidden: ticket belongs to another branch.', 403));
+    }
   }
-  ticket.status = status as any;
-  if (req.body.assignedTo) ticket.assignedTo = req.body.assignedTo;
+
+  const changes: string[] = [];
+  const prevStatus = ticket.status;
+  if (status && status !== ticket.status) {
+    ticket.status = status as any;
+    changes.push(`Status: ${prevStatus} → ${status}`);
+    if (status === 'Resolved' && !ticket.resolvedAt) {
+      ticket.resolvedAt = new Date();
+    }
+  }
+  if (req.body.assignedTo !== undefined) {
+    if (req.body.assignedTo) {
+      const assignee = await User.findById(req.body.assignedTo).select('name role assignedBranch isActive');
+      if (!assignee || !assignee.isActive) {
+        return next(new AppError('Selected support staff member not found or inactive.', 400));
+      }
+      if (req.user!.role === 'hospital_admin' && assignee.assignedBranch?.toString() !== getBranchScope(req.user)) {
+        return next(new AppError('Forbidden: cannot assign staff from another branch.', 403));
+      }
+      ticket.assignedTo = assignee._id;
+      changes.push(`Assigned to ${assignee.name}`);
+    } else {
+      ticket.assignedTo = null;
+      changes.push('Unassigned');
+    }
+  }
+  if (req.body.resolutionNotes !== undefined) {
+    ticket.resolutionNotes = String(req.body.resolutionNotes || '').trim();
+    if (ticket.resolutionNotes) changes.push('Resolution notes updated');
+  }
+
+  if (changes.length > 0) {
+    ticket.history.push({
+      action: 'Ticket Updated',
+      by: req.user!._id,
+      byName: req.user!.name,
+      note: changes.join(' • '),
+    });
+  }
+
   await ticket.save();
-  res.status(200).json({ success: true, message: 'Ticket status updated', data: ticket });
+
+  if (status && status !== prevStatus) {
+    await createAndEmitNotification({
+      userId: ticket.user.toString(),
+      title: status === 'Resolved' ? `Ticket Resolved (${ticket.ticketRef})` : `Ticket Status Updated (${ticket.ticketRef})`,
+      message: `Ticket "${ticket.subject}" is now ${status}.${ticket.resolutionNotes ? ` Note: ${ticket.resolutionNotes}` : ''}`,
+      type: 'ticket',
+      entityType: 'SupportTicket',
+      entityId: ticket._id.toString(),
+    });
+  }
+
+  const populated = await SupportTicket.findById(ticket._id)
+    .populate('user', 'name email role')
+    .populate('branch', 'name code')
+    .populate('assignedTo', 'name email role');
+  res.status(200).json({ success: true, message: 'Ticket updated', data: populated });
 }));
 
 // --- Audit Logs, Roles, Settings, Website Content ---

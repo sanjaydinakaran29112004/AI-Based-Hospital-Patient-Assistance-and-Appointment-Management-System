@@ -38,6 +38,7 @@ import {
 } from './pages/admin/AdminPortal';
 
 import NotificationsPage from './pages/shared/NotificationsPage';
+import { SupportTicketsPage } from './pages/shared/SupportTicketsPage';
 
 function BookRedirect() {
   const user = useSelector((s: RootState) => s.auth.user);
@@ -112,6 +113,7 @@ export default function App() {
           <Route path="queue" element={<DoctorQueuePage />} />
           <Route path="availability" element={<DoctorAvailabilityPage />} />
           <Route path="profile" element={<DoctorProfilePage />} />
+          <Route path="tickets" element={<SupportTicketsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
         </Route>
 
@@ -121,6 +123,7 @@ export default function App() {
           <Route path="book" element={<ReceptionBookPage />} />
           <Route path="checkin" element={<CheckInQueuePage />} />
           <Route path="billing" element={<ReceptionBillingPage />} />
+          <Route path="tickets" element={<SupportTicketsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
         </Route>
 

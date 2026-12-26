@@ -16,6 +16,8 @@ import {
   AnalyticsAreaChart,
   AnalyticsDonutChart,
 } from '../../components/DashboardCharts';
+import { AdminSupportTicketsPage } from '../shared/SupportTicketsPage';
+import { AdminFeedbackPage } from '../shared/FeedbackManagementPage';
 
 export function AdminDashboard() {
   const user = useSelector((s: RootState) => s.auth.user);
@@ -1880,6 +1882,8 @@ export function AdminReportsPage() {
 }
 
 export function AdminAuditSettingsPage({ mode }: { mode: 'audit' | 'tickets' | 'settings' | 'feedback' }) {
+  if (mode === 'tickets') return <AdminSupportTicketsPage />;
+  if (mode === 'feedback') return <AdminFeedbackPage />;
   const dispatch = useDispatch();
   const qc = useQueryClient();
   const branchId = useSelector((s: RootState) => s.auth.selectedBranchId);
@@ -1892,8 +1896,6 @@ export function AdminAuditSettingsPage({ mode }: { mode: 'audit' | 'tickets' | '
     queryFn: async () => {
       const params = branchId ? { branch: branchId } : {};
       if (mode === 'audit') return (await api.get('/audit-logs', { params })).data.data || [];
-      if (mode === 'tickets') return (await api.get('/tickets', { params })).data.data || [];
-      if (mode === 'feedback') return (await api.get('/feedback', { params })).data.data || [];
       const s = (await api.get('/settings')).data.data;
       return [s];
     },
@@ -1986,88 +1988,20 @@ export function AdminAuditSettingsPage({ mode }: { mode: 'audit' | 'tickets' | '
     );
   }
 
-  if (mode === 'feedback') {
-    return (
-      <div className="space-y-6">
-        <h1 className="text-2xl font-bold text-slate-900">Patient Feedback Moderation</h1>
-        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3 text-sm">
-          {items.map((fb: any) => (
-            <div key={fb._id} className="p-4 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
-              <div>
-                <p className="font-semibold">{fb.patient?.user?.name || 'Patient'} — {fb.rating}/5 ★</p>
-                <p className="text-slate-600 mt-1">{fb.comment}</p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <StatusBadge status={fb.status} />
-                {fb.status !== 'Approved' && (
-                  <button onClick={() => updateFeedbackStatus(fb._id, 'Approved')} className="text-xs font-semibold text-emerald-700 hover:underline">Approve</button>
-                )}
-                {fb.status !== 'Archived' && (
-                  <button onClick={() => updateFeedbackStatus(fb._id, 'Archived')} className="text-xs font-semibold text-slate-600 hover:underline">Archive</button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900 capitalize">{mode === 'audit' ? 'System Audit Logs' : 'Support Tickets'}</h1>
+      <h1 className="text-2xl font-bold text-slate-900">System Audit Logs</h1>
       <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3 text-sm">
         {items.slice(0, 50).map((it: any, idx: number) => (
           <div key={it._id || idx} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex justify-between items-center gap-4">
             <div>
-              <span className="font-semibold">{it.action || `${it.ticketRef} — ${it.subject}`}</span>
-              <p className="text-xs text-slate-600 mt-0.5">{it.details || it.category} {it.actor?.email ? `• ${it.actor.email}` : ''}</p>
+              <span className="font-semibold">{it.action}</span>
+              <p className="text-xs text-slate-600 mt-0.5">{it.details} {it.actor?.email ? `• ${it.actor.email}` : ''}</p>
             </div>
-            {mode === 'tickets' ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <StatusBadge status={it.status} />
-                <button onClick={() => openTicket(it._id)} className="text-xs font-semibold text-[#0284C7] hover:underline">Manage</button>
-              </div>
-            ) : (
-              <span className="text-xs text-slate-500 shrink-0">{it.actorRole}</span>
-            )}
+            <span className="text-xs text-slate-500 shrink-0">{it.actorRole}</span>
           </div>
         ))}
       </div>
-
-      <ConfirmDialog
-        open={Boolean(activeTicket)}
-        title={`${activeTicket?.ticketRef || ''} — ${activeTicket?.subject || ''}`}
-        message={`Status: ${activeTicket?.status || ''}`}
-        confirmLabel="Send Reply"
-        onConfirm={sendReply}
-        onCancel={() => { setActiveTicket(null); setReplyText(''); }}
-      >
-        {activeTicket && (
-          <div className="space-y-3">
-            <div className="flex gap-2">
-              {['Open', 'In Progress', 'Resolved', 'Closed'].map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => updateTicketStatus(activeTicket._id, st)}
-                  className={`px-2.5 py-1 text-xs rounded border ${activeTicket.status === st ? 'bg-[#0F766E] text-white border-[#0F766E]' : 'bg-white border-slate-300'}`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-            <div className="max-h-36 overflow-y-auto space-y-1.5 text-xs">
-              {(activeTicket.messages || []).map((m: any) => (
-                <div key={m._id} className="p-2 rounded bg-slate-50 border border-slate-200">
-                  <strong>{m.sender?.name || 'User'}:</strong> {m.message}
-                </div>
-              ))}
-            </div>
-            <textarea rows={2} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Write a reply..." className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-          </div>
-        )}
-      </ConfirmDialog>
     </div>
   );
 }

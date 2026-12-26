@@ -84,11 +84,34 @@ export const AIModelMetadata = mongoose.model('AIModelMetadata', aiModelMetadata
 const feedbackSchema = new Schema(
   {
     patient: { type: Schema.Types.ObjectId, ref: 'Patient', required: true },
-    appointment: { type: Schema.Types.ObjectId, ref: 'Appointment' },
-    branch: { type: Schema.Types.ObjectId, ref: 'HospitalBranch' },
+    appointment: { type: Schema.Types.ObjectId, ref: 'Appointment', default: null },
+    doctor: { type: Schema.Types.ObjectId, ref: 'Doctor', default: null },
+    department: { type: Schema.Types.ObjectId, ref: 'Department', default: null },
+    branch: { type: Schema.Types.ObjectId, ref: 'HospitalBranch', default: null },
+    category: {
+      type: String,
+      enum: ['Doctor Consultation', 'Nursing & Staff', 'Appointment & Queue', 'Billing', 'Facilities', 'General'],
+      default: 'General',
+    },
     rating: { type: Number, required: true, min: 1, max: 5 },
     comment: { type: String, required: true, trim: true, maxlength: 1000 },
-    status: { type: String, enum: ['Pending Review', 'Approved', 'Archived'], default: 'Pending Review' },
+    status: {
+      type: String,
+      enum: ['Pending Review', 'Reviewed', 'Approved', 'Resolved', 'Hidden', 'Archived'],
+      default: 'Pending Review',
+    },
+    isPublic: { type: Boolean, default: true },
+    adminReply: { type: String, default: '', trim: true, maxlength: 1000 },
+    correctiveAction: { type: String, default: '', trim: true, maxlength: 1000 },
+    moderationHistory: [
+      {
+        action: { type: String, required: true },
+        by: { type: Schema.Types.ObjectId, ref: 'User' },
+        byName: { type: String, default: '' },
+        note: { type: String, default: '' },
+        at: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );
@@ -100,10 +123,28 @@ const supportTicketSchema = new Schema(
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     branch: { type: Schema.Types.ObjectId, ref: 'HospitalBranch' },
     subject: { type: String, required: true, trim: true },
-    category: { type: String, enum: ['Appointment', 'Billing', 'Account', 'General'], default: 'General' },
-    priority: { type: String, enum: ['Low', 'Medium', 'High'], default: 'Medium' },
-    status: { type: String, enum: ['Open', 'In Progress', 'Resolved', 'Closed'], default: 'Open' },
+    description: { type: String, default: '', trim: true, maxlength: 4000 },
+    category: { type: String, enum: ['Appointment', 'Billing', 'Account', 'Technical', 'General'], default: 'General' },
+    priority: { type: String, enum: ['Low', 'Medium', 'High', 'Urgent'], default: 'Medium' },
+    status: { type: String, enum: ['Open', 'In Progress', 'Pending', 'Resolved', 'Closed'], default: 'Open' },
     assignedTo: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    resolutionNotes: { type: String, default: '', trim: true, maxlength: 2000 },
+    resolvedAt: { type: Date, default: null },
+    attachment: {
+      filename: { type: String, default: '' },
+      mimeType: { type: String, default: '' },
+      size: { type: Number, default: 0 },
+      dataUrl: { type: String, default: '' },
+    },
+    history: [
+      {
+        action: { type: String, required: true },
+        by: { type: Schema.Types.ObjectId, ref: 'User' },
+        byName: { type: String, default: '' },
+        note: { type: String, default: '' },
+        at: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );
