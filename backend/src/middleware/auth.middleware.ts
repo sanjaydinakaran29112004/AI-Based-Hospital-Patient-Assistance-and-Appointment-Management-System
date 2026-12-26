@@ -72,8 +72,14 @@ export const requirePermission = (permission: string) => (req: AuthRequest, _res
 export const getBranchScope = (user?: IUser, requestedBranchId?: string): string | undefined => {
   if (!user) return requestedBranchId;
   if (user.role === 'super_admin') return requestedBranchId || undefined;
-  if (user.role === 'hospital_admin' || user.role === 'receptionist') {
-    return user.assignedBranch ? user.assignedBranch.toString() : requestedBranchId;
+  if (user.role === 'hospital_admin' || user.role === 'receptionist' || user.role === 'doctor') {
+    if (!user.assignedBranch) {
+      throw new AppError('Staff account is not assigned to a hospital branch.', 403);
+    }
+    return user.assignedBranch.toString();
   }
   return requestedBranchId;
 };
+
+export const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

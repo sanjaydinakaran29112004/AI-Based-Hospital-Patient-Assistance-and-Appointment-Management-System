@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { useQueryClient } from '@tanstack/react-query';
 import { HeartPulse, Menu, X, PhoneCall } from 'lucide-react';
 import { RootState, clearCredentials } from '../store/store';
 import { getRoleHome } from '../routes/ProtectedRoute';
+import api from '../services/api';
+import { getRefreshToken } from '../services/authStorage';
+import { disconnectSocket } from '../services/socket';
 
 const NAV_LINKS = [
   { to: '/', label: 'Home' },
@@ -22,6 +26,18 @@ export default function PublicLayout() {
   const [open, setOpen] = useState(false);
   const user = useSelector((s: RootState) => s.auth.user);
   const dispatch = useDispatch();
+  const queryClient = useQueryClient();
+
+  const handleLogout = async () => {
+    try {
+      const rt = getRefreshToken();
+      await api.post('/auth/logout', rt ? { refreshToken: rt } : {});
+    } catch {}
+    disconnectSocket();
+    queryClient.clear();
+    dispatch(clearCredentials());
+    setOpen(false);
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
@@ -68,7 +84,7 @@ export default function PublicLayout() {
                 <Link to={getRoleHome(user.role)} className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#0F766E] text-white hover:bg-[#115E59]">
                   Portal Dashboard
                 </Link>
-                <button onClick={() => dispatch(clearCredentials())} className="px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100">
+                <button onClick={handleLogout} className="px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100">
                   Logout
                 </button>
               </>

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { env } from '../../config/env';
 import { User, RefreshToken } from '../../database/models/auth.models';
@@ -14,13 +15,30 @@ import { ROLE_PERMISSIONS, UserRole } from '../../common/permissions';
 
 const router = Router();
 
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  skip: () => env.nodeEnv === 'test',
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many authentication attempts. Please try again later.' },
+});
+
+const refreshTokenSchema = z.object({
+  refreshToken: z.string().min(1, 'Refresh token is required.'),
+});
+
+const logoutSchema = z.object({
+  refreshToken: z.string().optional(),
+});
+
 const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
 const signAccessToken = (id: string, role: UserRole) =>
-  jwt.sign({ id, role }, env.jwtAccessSecret, { expiresIn: env.jwtAccessExpiresIn as any });
+  jwt.sign({ id, role, jti: crypto.randomUUID() }, env.jwtAccessSecret, { expiresIn: env.jwtAccessExpiresIn as any });
 
 const signRefreshToken = (id: string, role: UserRole) =>
-  jwt.sign({ id, role }, env.jwtRefreshSecret, { expiresIn: env.jwtRefreshExpiresIn as any });
+  jwt.sign({ id, role, jti: crypto.randomUUID() }, env.jwtRefreshSecret, { expiresIn: env.jwtRefreshExpiresIn as any });
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, 'Name is required'),
@@ -39,6 +57,7 @@ const loginSchema = z.object({
 
 router.post(
   '/register',
+  authLimiter,
   validateBody(registerSchema),
   asyncHandler(async (req, res, next) => {
     const { name, email, password, phone, gender, bloodGroup, primaryBranch } = req.body;
@@ -98,6 +117,7 @@ router.post(
 
 router.post(
   '/login',
+  authLimiter,
   validateBody(loginSchema),
   asyncHandler(async (req, res, next) => {
     const { email, password } = req.body;
@@ -118,7 +138,7 @@ router.post(
       if (p) profileMeta = { patientId: p._id, patientCode: p.patientCode };
     } else if (user.role === 'doctor') {
       const d = await Doctor.findOne({ user: user._id }).populate('department', 'name').populate('branch', 'name code');
-      if (d) profileMeta = { doctorId: d._id, doctorCode: d.doctorCode, branch: d.branch, department: d.department };
+      if (d) profileMeta = { doctorId: d._id, doctorCode: d.doctorCode, branch: d.branch, department: d.department, ...(d.avatarUrl && { avatarUrl: d.avatarUrl }) };
     } else if (user.role === 'receptionist') {
       const r = await Receptionist.findOne({ user: user._id }).populate('branch', 'name code');
       if (r) profileMeta = { receptionistId: r._id, branch: r.branch };
@@ -153,9 +173,9 @@ router.post(
 
 router.post(
   '/refresh',
+  validateBody(refreshTokenSchema),
   asyncHandler(async (req, res, next) => {
     const { refreshToken } = req.body;
-    if (!refreshToken) return next(new AppError('Refresh token is required.', 400));
 
     let decoded: { id: string; role: UserRole };
     try {
@@ -165,10 +185,17 @@ router.post(
     }
 
     const tokenDoc = await RefreshToken.findOne({ tokenHash: hashToken(refreshToken), revokedAt: null });
-    if (!tokenDoc) return next(new AppError('Refresh token has been revoked.', 401));
+    if (!tokenDoc || tokenDoc.expiresAt.getTime() < Date.now()) {
+      return next(new AppError('Refresh token has been revoked or expired.', 401));
+    }
 
-    const newAccessToken = signAccessToken(decoded.id, decoded.role);
-    const newRefreshToken = signRefreshToken(decoded.id, decoded.role);
+    const user = await User.findById(decoded.id);
+    if (!user || !user.isActive) {
+      return next(new AppError('User account is inactive or no longer exists.', 401));
+    }
+
+    const newAccessToken = signAccessToken(decoded.id, user.role);
+    const newRefreshToken = signRefreshToken(decoded.id, user.role);
     const newHash = hashToken(newRefreshToken);
 
     tokenDoc.revokedAt = new Date();
@@ -187,6 +214,7 @@ router.post(
 
 router.post(
   '/logout',
+  validateBody(logoutSchema),
   asyncHandler(async (req, res) => {
     const { refreshToken } = req.body;
     if (refreshToken) {
@@ -201,6 +229,18 @@ router.get(
   protect,
   asyncHandler(async (req: AuthRequest, res) => {
     const user = req.user!;
+    let profileMeta: Record<string, any> = {};
+    if (user.role === 'patient') {
+      const p = await Patient.findOne({ user: user._id });
+      if (p) profileMeta = { patientId: p._id, patientCode: p.patientCode };
+    } else if (user.role === 'doctor') {
+      const d = await Doctor.findOne({ user: user._id }).populate('department', 'name').populate('branch', 'name code');
+      if (d) profileMeta = { doctorId: d._id, doctorCode: d.doctorCode, branch: d.branch, department: d.department, ...(d.avatarUrl && { avatarUrl: d.avatarUrl }) };
+    } else if (user.role === 'receptionist') {
+      const r = await Receptionist.findOne({ user: user._id }).populate('branch', 'name code');
+      if (r) profileMeta = { receptionistId: r._id, branch: r.branch };
+    }
+
     res.status(200).json({
       success: true,
       user: {
@@ -211,6 +251,70 @@ router.get(
         permissions: user.permissions?.length ? user.permissions : ROLE_PERMISSIONS[user.role],
         assignedBranch: user.assignedBranch,
         phone: user.phone,
+        ...profileMeta,
+      },
+    });
+  })
+);
+
+const updateProfileSchema = z.object({
+  name: z.string().trim().min(2, 'Full name must be at least 2 characters').max(120),
+});
+
+router.put(
+  '/profile',
+  protect,
+  asyncHandler(async (req: AuthRequest, res, next) => {
+    if (req.body && ('email' in req.body || 'role' in req.body)) {
+      return next(new AppError('Email address and role cannot be modified.', 400));
+    }
+
+    const parsed = updateProfileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return next(new AppError(parsed.error.issues[0]?.message || 'Valid full name is required.', 400));
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.user!._id,
+      { name: parsed.data.name },
+      { new: true, runValidators: true }
+    );
+    if (!updatedUser) return next(new AppError('User not found.', 404));
+
+    let profileMeta: Record<string, any> = {};
+    if (updatedUser.role === 'patient') {
+      const p = await Patient.findOne({ user: updatedUser._id });
+      if (p) profileMeta = { patientId: p._id, patientCode: p.patientCode };
+    } else if (updatedUser.role === 'doctor') {
+      const d = await Doctor.findOne({ user: updatedUser._id }).populate('department', 'name').populate('branch', 'name code');
+      if (d) profileMeta = { doctorId: d._id, doctorCode: d.doctorCode, branch: d.branch, department: d.department, ...(d.avatarUrl && { avatarUrl: d.avatarUrl }) };
+    } else if (updatedUser.role === 'receptionist') {
+      const r = await Receptionist.findOne({ user: updatedUser._id }).populate('branch', 'name code');
+      if (r) profileMeta = { receptionistId: r._id, branch: r.branch };
+    }
+
+    await AuditLog.create({
+      actor: updatedUser._id,
+      actorRole: updatedUser.role,
+      action: 'PROFILE_UPDATED',
+      targetModel: 'User',
+      targetId: updatedUser._id.toString(),
+      branch: updatedUser.assignedBranch || null,
+      details: `Updated display name to ${updatedUser.name}`,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Profile updated successfully',
+      user: {
+        id: updatedUser._id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        role: updatedUser.role,
+        permissions: updatedUser.permissions?.length ? updatedUser.permissions : ROLE_PERMISSIONS[updatedUser.role],
+        assignedBranch: updatedUser.assignedBranch,
+        phone: updatedUser.phone,
+        ...profileMeta,
       },
     });
   })

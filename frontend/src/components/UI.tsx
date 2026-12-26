@@ -94,9 +94,8 @@ export function ToastContainer() {
 
   useEffect(() => {
     if (!toasts.length) return;
-    const latest = toasts[toasts.length - 1];
-    const timer = setTimeout(() => dispatch(removeToast(latest.id)), 4000);
-    return () => clearTimeout(timer);
+    const timers = toasts.map((t) => setTimeout(() => dispatch(removeToast(t.id)), 4000));
+    return () => timers.forEach(clearTimeout);
   }, [toasts, dispatch]);
 
   return (

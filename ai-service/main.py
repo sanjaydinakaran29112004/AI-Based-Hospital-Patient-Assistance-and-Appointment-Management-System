@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 from contextlib import asynccontextmanager
@@ -9,6 +10,11 @@ from predict import EnterpriseAIService, METRICS_PATH
 
 service: EnterpriseAIService | None = None
 INTERNAL_KEY = os.getenv("AI_INTERNAL_KEY", "medcare_internal_ai_key_2026")
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("AI_ALLOWED_ORIGINS", "http://localhost:5000,http://127.0.0.1:5000").split(",")
+    if origin.strip()
+]
 
 
 @asynccontextmanager
@@ -31,16 +37,16 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "x-internal-key"],
 )
 
 
 def verify_internal_key(x_internal_key: str | None):
-    if x_internal_key and x_internal_key != INTERNAL_KEY:
-        raise HTTPException(status_code=401, detail="Invalid internal service key")
+    if not x_internal_key or not hmac.compare_digest(x_internal_key, INTERNAL_KEY):
+        raise HTTPException(status_code=401, detail="Invalid or missing internal service key")
 
 
 class PredictRequest(BaseModel):

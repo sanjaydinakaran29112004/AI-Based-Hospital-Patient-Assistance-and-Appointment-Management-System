@@ -3,6 +3,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
+import { User } from '../database/models/auth.models';
 
 let io: SocketIOServer | null = null;
 
@@ -14,26 +15,47 @@ export const initSocketServer = (httpServer: HttpServer) => {
     },
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
-    if (!token) return next();
+    if (!token || typeof token !== 'string') {
+      return next(new Error('Authentication required for realtime connection.'));
+    }
     try {
       const decoded = jwt.verify(token, env.jwtAccessSecret) as { id: string; role: string };
-      socket.data.userId = decoded.id;
-      socket.data.role = decoded.role;
+      const user = await User.findById(decoded.id).select('role assignedBranch isActive');
+      if (!user || !user.isActive) {
+        return next(new Error('User account is inactive or no longer exists.'));
+      }
+      socket.data.userId = user._id.toString();
+      socket.data.role = user.role;
+      socket.data.assignedBranch = user.assignedBranch ? user.assignedBranch.toString() : null;
+      return next();
     } catch {
-      // Allow anonymous socket connection only for public branch queue boards if needed
+      return next(new Error('Invalid or expired authentication token.'));
     }
-    next();
   });
 
   io.on('connection', (socket) => {
     if (socket.data.userId) {
       socket.join(`user:${socket.data.userId}`);
     }
+
     socket.on('join:branch', (branchId: string) => {
-      if (branchId) socket.join(`branch:${branchId}`);
+      if (!branchId || typeof branchId !== 'string') return;
+      const role = socket.data.role;
+      const assignedBranch = socket.data.assignedBranch;
+
+      if (role === 'super_admin') {
+        socket.join(`branch:${branchId}`);
+        return;
+      }
+      if (['hospital_admin', 'receptionist', 'doctor'].includes(role) && assignedBranch === branchId) {
+        socket.join(`branch:${branchId}`);
+        return;
+      }
+      socket.emit('socket:error', { message: 'Forbidden: cannot subscribe to this branch room.' });
     });
+
     socket.on('disconnect', () => {
       logger.debug(`Socket disconnected: ${socket.id}`);
     });

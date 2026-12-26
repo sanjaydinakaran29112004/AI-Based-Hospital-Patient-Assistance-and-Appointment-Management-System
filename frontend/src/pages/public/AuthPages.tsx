@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { LogIn, UserPlus, HeartPulse } from 'lucide-react';
 import api from '../../services/api';
-import { setCredentials, addToast } from '../../store/store';
+import { RootState, setCredentials, addToast } from '../../store/store';
 import { getRoleHome } from '../../routes/ProtectedRoute';
 
 const DEV_ACCOUNTS = [
@@ -24,9 +25,17 @@ const loginSchema = z.object({
 export function LoginPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { user, authChecked } = useSelector((s: RootState) => s.auth);
   const [params] = useSearchParams();
   const [error, setError] = useState('');
   const { register, handleSubmit, setValue, formState: { isSubmitting } } = useForm({ defaultValues: { email: '', password: '' } });
+
+  useEffect(() => {
+    if (authChecked && user?.role) {
+      navigate(getRoleHome(user.role), { replace: true });
+    }
+  }, [authChecked, user, navigate]);
 
   const onSubmit = async (values: any) => {
     setError('');
@@ -37,9 +46,15 @@ export function LoginPage() {
     }
     try {
       const res = await api.post('/auth/login', values);
-      dispatch(setCredentials({ user: res.data.user, accessToken: res.data.accessToken, refreshToken: res.data.refreshToken }));
-      dispatch(addToast({ message: `Welcome back, ${res.data.user.name}`, type: 'success' }));
-      navigate(getRoleHome(res.data.user.role));
+      const authUser = res.data?.user;
+      if (!authUser?.role) {
+        setError('Unable to verify user role from server.');
+        return;
+      }
+      queryClient.clear();
+      dispatch(setCredentials({ user: authUser, accessToken: res.data.accessToken, refreshToken: res.data.refreshToken }));
+      dispatch(addToast({ message: `Welcome back, ${authUser.name}`, type: 'success' }));
+      navigate(getRoleHome(authUser.role), { replace: true });
     } catch (err: any) {
       setError(err.response?.data?.message || 'Login failed.');
     }
@@ -79,24 +94,26 @@ export function LoginPage() {
           New patient? <Link to="/register" className="text-[#0F766E] font-semibold hover:underline">Register here</Link>
         </p>
 
-        <div className="mt-6 pt-4 border-t border-slate-100">
-          <p className="text-[11px] font-semibold uppercase text-slate-400 mb-2">Development Quick-Fill</p>
-          <div className="flex flex-wrap gap-1.5">
-            {DEV_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.label}
-                type="button"
-                onClick={() => {
-                  setValue('email', acc.email);
-                  setValue('password', acc.pass);
-                }}
-                className="px-2.5 py-1 text-xs rounded-md bg-slate-100 hover:bg-teal-50 hover:text-[#0F766E] text-slate-700 font-medium"
-              >
-                {acc.label}
-              </button>
-            ))}
+        {import.meta.env.DEV && (
+          <div className="mt-6 pt-4 border-t border-slate-100">
+            <p className="text-[11px] font-semibold uppercase text-slate-400 mb-2">Development Quick-Fill</p>
+            <div className="flex flex-wrap gap-1.5">
+              {DEV_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.label}
+                  type="button"
+                  onClick={() => {
+                    setValue('email', acc.email);
+                    setValue('password', acc.pass);
+                  }}
+                  className="px-2.5 py-1 text-xs rounded-md bg-slate-100 hover:bg-teal-50 hover:text-[#0F766E] text-slate-700 font-medium"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

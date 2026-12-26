@@ -1,10 +1,23 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { Department } from '../../database/models/org.models';
 import { AppError } from '../../common/AppError';
 import { asyncHandler } from '../../common/asyncHandler';
 import { protect, requirePermission } from '../../middleware/auth.middleware';
+import { validateBody } from '../../middleware/validate.middleware';
 
 const router = Router();
+
+const deptCreateSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  code: z.string().trim().min(2).max(15).transform((v) => v.toUpperCase()),
+  description: z.string().trim().min(3).max(500),
+  location: z.string().trim().max(120).optional().default('Main Building, Floor 1'),
+  consultationFeeRange: z.string().trim().max(60).optional().default('$50 - $150'),
+  branches: z.array(z.string()).optional().default([]),
+});
+
+const deptUpdateSchema = deptCreateSchema.partial();
 
 router.get(
   '/',
@@ -30,6 +43,7 @@ router.post(
   '/',
   protect,
   requirePermission('department:manage'),
+  validateBody(deptCreateSchema),
   asyncHandler(async (req, res) => {
     const department = await Department.create(req.body);
     res.status(201).json({ success: true, message: 'Department created successfully', data: department });
@@ -40,6 +54,7 @@ router.put(
   '/:id',
   protect,
   requirePermission('department:manage'),
+  validateBody(deptUpdateSchema),
   asyncHandler(async (req, res, next) => {
     const department = await Department.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
     if (!department) return next(new AppError('Department not found.', 404));
