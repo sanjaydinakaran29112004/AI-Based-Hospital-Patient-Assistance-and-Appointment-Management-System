@@ -153,13 +153,20 @@ export default function DashboardLayout() {
   const breadcrumbs = location.pathname.split('/').filter(Boolean);
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC]">
+    <div className="mc-app-canvas min-h-screen flex">
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-30 mc-glass-backdrop mc-modal-backdrop lg:hidden"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 h-screen bg-[#0F172A] text-slate-200 flex flex-col shrink-0 transition-all lg:sticky lg:top-0 ${
+        className={`mc-glass-sidebar fixed inset-y-0 left-0 z-40 h-screen text-slate-200 flex flex-col shrink-0 transition-[width,transform] duration-300 ease-out lg:sticky lg:top-0 ${
           collapsed ? 'w-20' : 'w-64'
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800 shrink-0">
+        <div className="h-16 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
           <Link to="/" className="flex items-center gap-2.5 text-white font-bold overflow-hidden">
             <HeartPulse className="w-6 h-6 text-[#0284C7] shrink-0" />
             {!collapsed && <span className="truncate">MedCare CRM</span>}
@@ -173,8 +180,8 @@ export default function DashboardLayout() {
         </div>
 
         {!collapsed && (
-          <div className="px-4 py-3 border-b border-slate-800">
-            <p className="text-[11px] uppercase tracking-wider text-sky-400 font-semibold">{user?.role?.replace('_', ' ')}</p>
+          <div className="px-4 py-3 border-b border-white/10 bg-white/[0.04]">
+            <p className="text-[11px] uppercase tracking-wider text-sky-300 font-semibold">{user?.role?.replace('_', ' ')}</p>
             <p className="text-sm font-medium text-white truncate mt-0.5">{user?.name}</p>
           </div>
         )}
@@ -188,22 +195,22 @@ export default function DashboardLayout() {
                 to={item.to}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                    isActive ? 'bg-[#0F766E] text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  `group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+                    isActive ? 'mc-glass-nav-active' : 'text-slate-300 hover:bg-white/10 hover:text-white border border-transparent'
                   }`
                 }
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-110" />
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </NavLink>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-800 shrink-0 bg-[#0F172A]">
+        <div className="mc-glass-sidebar-footer p-3 shrink-0">
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-rose-300 hover:bg-slate-800"
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 border border-transparent hover:border-rose-400/25"
           >
             <LogOut className="w-4 h-4 shrink-0" />
             {!collapsed && <span>Logout</span>}
@@ -212,7 +219,7 @@ export default function DashboardLayout() {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
+        <header className="mc-glass-header h-16 border-b px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-3">
             <button className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100" onClick={() => setMobileOpen(true)}>
               <Menu className="w-5 h-5" />
@@ -233,7 +240,7 @@ export default function DashboardLayout() {
                 aria-label="Select Hospital Branch"
                 value={selectedBranchId}
                 onChange={(e) => handleBranchChange(e.target.value)}
-                className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white text-slate-700"
+                className="mc-glass-control px-3 py-1.5 text-xs font-medium rounded-lg text-slate-700"
               >
                 <option value="">All Branches</option>
                 {branches.map((b) => (
@@ -241,23 +248,23 @@ export default function DashboardLayout() {
                 ))}
               </select>
             ) : staffBranchName ? (
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+              <span className="mc-glass-control hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg text-slate-700">
                 <Building2 className="w-3.5 h-3.5 text-[#0F766E]" />
                 {staffBranchName}
               </span>
             ) : null}
             <Link
               to={`/${user?.role === 'super_admin' ? 'admin/notifications' : user?.role === 'hospital_admin' ? 'hospital-admin/notifications' : user?.role === 'receptionist' ? 'reception/notifications' : `${user?.role}/notifications`}`}
-              className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100"
+              className="mc-glass-control relative p-2 rounded-lg text-slate-600"
             >
               <Bell className="w-5 h-5" />
               {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                <span key={unreadCount} className="mc-badge-pop absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
             </Link>
-            <Link to="/" className="text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
+            <Link to="/" className="mc-glass-control text-xs font-medium px-3 py-1.5 rounded-lg text-slate-700">
               Public Site
             </Link>
             <ProfileMenu />
@@ -265,7 +272,9 @@ export default function DashboardLayout() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <Outlet />
+          <div key={location.pathname} className="mc-page-enter">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>

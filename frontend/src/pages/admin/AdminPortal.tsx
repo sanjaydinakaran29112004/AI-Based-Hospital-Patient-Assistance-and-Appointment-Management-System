@@ -49,7 +49,7 @@ export function AdminDashboard() {
         <DateRangeFilter value={range} onChange={setRange} />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="mc-stagger grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <MetricCard label="Patients" value={stats.totalPatients ?? 0} icon={Users} />
         <MetricCard label="Active Doctors" value={stats.activeDoctors ?? 0} icon={Stethoscope} accent="text-[#0284C7] bg-sky-50" />
         <MetricCard label="Branches" value={stats.totalBranches ?? 0} icon={Building2} accent="text-indigo-700 bg-indigo-50" />
@@ -1558,14 +1558,14 @@ export function AdminAppointmentsPage() {
       {riskModalOpen && (
         <div
           onClick={closeRiskModal}
-          className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-20 px-4 bg-slate-900/40 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-20 px-4 mc-glass-backdrop mc-modal-backdrop"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-label="No-Show Estimation Result"
-            className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            className="mc-glass-modal mc-modal-top-enter w-full max-w-lg rounded-2xl border overflow-hidden"
           >
             <div className="px-5 py-4 bg-[#0F766E] text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -1615,20 +1615,36 @@ export function AdminAppointmentsPage() {
               ) : riskResult ? (
                 <>
                   {riskResult.mlAvailable && typeof riskProb === 'number' && riskLevel ? (
-                    <div className="grid grid-cols-3 gap-3">
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <span className="text-[11px] text-slate-500 block">Probability</span>
-                        <span className="text-xl font-bold text-[#0F172A]">{Math.round(riskProb * 100)}%</span>
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-3 gap-3">
+                        <div className="p-3 rounded-xl border border-slate-200 bg-white">
+                          <span className="text-[11px] text-slate-500 block">Probability</span>
+                          <span className="text-xl font-bold text-[#0F172A] tabular-nums">{Math.round(riskProb * 100)}%</span>
+                        </div>
+                        <div className="p-3 rounded-xl border border-slate-200 bg-white">
+                          <span className="text-[11px] text-slate-500 block">Risk Level</span>
+                          <span className={`inline-flex mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${riskLevel.cls}`}>
+                            {riskLevel.label}
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl border border-slate-200 bg-white">
+                          <span className="text-[11px] text-slate-500 block">Lead Time</span>
+                          <span className="text-xl font-bold text-[#0F172A] tabular-nums">{riskResult.data.leadDays}d</span>
+                        </div>
                       </div>
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <span className="text-[11px] text-slate-500 block">Risk Level</span>
-                        <span className={`inline-flex mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${riskLevel.cls}`}>
-                          {riskLevel.label}
-                        </span>
-                      </div>
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <span className="text-[11px] text-slate-500 block">Lead Time</span>
-                        <span className="text-xl font-bold text-[#0F172A]">{riskResult.data.leadDays}d</span>
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-slate-500">
+                          <span>Estimated Probability Scale</span>
+                          <span className="font-semibold text-slate-700 tabular-nums">{Math.round(riskProb * 100)}%</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-[width] duration-700 ease-out ${
+                              riskProb >= 0.6 ? 'bg-rose-500' : riskProb >= 0.35 ? 'bg-amber-500' : 'bg-emerald-500'
+                            }`}
+                            style={{ width: `${Math.min(100, Math.max(2, Math.round(riskProb * 100)))}%` }}
+                          />
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -1817,7 +1833,7 @@ export function AdminReportsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="mc-stagger grid grid-cols-1 sm:grid-cols-3 gap-4">
         <MetricCard label="Patients in Scope" value={data?.totals?.patients ?? 0} icon={Users} />
         <MetricCard label="Active Doctors" value={data?.totals?.activeDoctors ?? 0} icon={Stethoscope} accent="text-[#0284C7] bg-sky-50" />
         <MetricCard

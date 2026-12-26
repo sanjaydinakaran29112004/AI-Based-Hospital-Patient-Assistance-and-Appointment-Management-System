@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -16,6 +16,20 @@ import {
   Legend,
   CartesianGrid,
 } from 'recharts';
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handler = (e: MediaQueryListEvent) => setReduced(e.matches);
+    mq.addEventListener?.('change', handler);
+    return () => mq.removeEventListener?.('change', handler);
+  }, []);
+  return reduced;
+}
 
 export type DateRangeKey = 'today' | '7d' | '30d' | '12m';
 
@@ -35,14 +49,14 @@ export function DateRangeFilter({
     { key: '12m', label: '12 Months' },
   ];
   return (
-    <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+    <div className="mc-glass-surface inline-flex items-center rounded-lg border p-1">
       {options.map((opt) => (
         <button
           key={opt.key}
           type="button"
           onClick={() => onChange(opt.key)}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-            value === opt.key ? 'bg-[#0F766E] text-white' : 'text-slate-600 hover:bg-slate-100'
+          className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${
+            value === opt.key ? 'bg-[#0F766E] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
           {opt.label}
@@ -66,15 +80,15 @@ export function ChartCard({
   children: ReactNode;
 }) {
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col">
+    <div className="mc-glass-panel mc-card-enter rounded-2xl border p-5 flex flex-col">
       <div className="mb-3">
         <h2 className="font-semibold text-slate-900 text-sm sm:text-base">{title}</h2>
         {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
       </div>
       {loading ? (
-        <div className="h-60 rounded-lg bg-slate-100 animate-pulse" />
+        <div className="h-60 rounded-lg mc-shimmer" />
       ) : empty ? (
-        <div className="h-60 flex items-center justify-center rounded-lg bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500">
+        <div className="h-60 flex items-center justify-center rounded-xl bg-white/40 backdrop-blur-sm border border-dashed border-slate-300/70 text-xs text-slate-600">
           No analytics records for the selected period.
         </div>
       ) : (
@@ -93,6 +107,7 @@ export function AnalyticsBarChart({
   xKey: string;
   bars: { key: string; label: string; color?: string }[];
 }) {
+  const reducedMotion = usePrefersReducedMotion();
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data}>
@@ -108,6 +123,9 @@ export function AnalyticsBarChart({
             name={b.label}
             fill={b.color || CHART_COLORS[i % CHART_COLORS.length]}
             radius={[6, 6, 0, 0]}
+            isAnimationActive={!reducedMotion}
+            animationDuration={650}
+            animationEasing="ease-out"
           />
         ))}
       </BarChart>
@@ -124,6 +142,7 @@ export function AnalyticsLineChart({
   xKey: string;
   lines: { key: string; label: string; color?: string }[];
 }) {
+  const reducedMotion = usePrefersReducedMotion();
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={data}>
@@ -142,6 +161,9 @@ export function AnalyticsLineChart({
             strokeWidth={2.5}
             dot={{ r: 3 }}
             activeDot={{ r: 5 }}
+            isAnimationActive={!reducedMotion}
+            animationDuration={650}
+            animationEasing="ease-out"
           />
         ))}
       </LineChart>
@@ -158,6 +180,7 @@ export function AnalyticsAreaChart({
   xKey: string;
   areas: { key: string; label: string; color?: string }[];
 }) {
+  const reducedMotion = usePrefersReducedMotion();
   return (
     <ResponsiveContainer width="100%" height="100%">
       <AreaChart data={data}>
@@ -178,6 +201,9 @@ export function AnalyticsAreaChart({
               fill={color}
               fillOpacity={0.18}
               strokeWidth={2}
+              isAnimationActive={!reducedMotion}
+              animationDuration={650}
+              animationEasing="ease-out"
             />
           );
         })}
@@ -187,6 +213,7 @@ export function AnalyticsAreaChart({
 }
 
 export function AnalyticsDonutChart({ data }: { data: { name: string; value: number }[] }) {
+  const reducedMotion = usePrefersReducedMotion();
   return (
     <ResponsiveContainer width="100%" height="100%">
       <PieChart>
@@ -199,6 +226,9 @@ export function AnalyticsDonutChart({ data }: { data: { name: string; value: num
           innerRadius={52}
           outerRadius={82}
           paddingAngle={3}
+          isAnimationActive={!reducedMotion}
+          animationDuration={650}
+          animationEasing="ease-out"
         >
           {data.map((_, idx) => (
             <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />

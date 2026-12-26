@@ -49,7 +49,7 @@ export function PatientDashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="mc-stagger grid grid-cols-1 sm:grid-cols-3 gap-4">
         <MetricCard label="Upcoming Appointments" value={stats.upcomingAppointments ?? 0} icon={CalendarCheck} />
         <MetricCard label="Completed Visits" value={stats.completedAppointments ?? 0} icon={CheckCircle2} accent="text-emerald-700 bg-emerald-50" />
         <MetricCard label="Unread Notifications" value={stats.unreadNotifications ?? 0} icon={Bell} accent="text-amber-700 bg-amber-50" />
@@ -501,11 +501,16 @@ export function PatientQueuePage() {
   }, [qc]);
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2"><Clock className="w-6 h-6 text-[#0F766E]" /> Live Queue Status</h1>
+      <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+        <Clock className="w-6 h-6 text-[#0F766E]" /> Live Queue Status
+        <span className="inline-flex items-center gap-1.5 ml-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mc-live-dot" /> Live
+        </span>
+      </h1>
       {isLoading ? <SkeletonLoader /> : tokens.length === 0 ? <EmptyState title="No active queue tokens today" description="Your token appears here after reception check-in." /> : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="mc-stagger grid grid-cols-1 md:grid-cols-2 gap-4">
           {tokens.map((t: any) => (
-            <div key={t._id} className="bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between">
+            <div key={t._id} className="mc-glass-panel mc-card-enter mc-card-hover rounded-2xl border p-5 flex items-center justify-between">
               <div>
                 <p className="text-xs text-slate-500">{t.branch?.name} • {t.appointment?.appointmentRefId}</p>
                 <p className="text-2xl font-bold text-[#0F766E] mt-1">{t.tokenNumber}</p>

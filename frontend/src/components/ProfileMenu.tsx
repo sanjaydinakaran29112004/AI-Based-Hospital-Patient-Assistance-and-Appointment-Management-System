@@ -78,7 +78,7 @@ export default function ProfileMenu() {
         onClick={() => setOpen((o) => !o)}
         aria-label="Open user profile"
         title={`${user.name} (${user.email})`}
-        className="w-9 h-9 rounded-full bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-bold flex items-center justify-center overflow-hidden ring-2 ring-transparent hover:ring-teal-200 transition focus:outline-none focus:ring-teal-300 shrink-0 cursor-pointer"
+        className="w-9 h-9 rounded-full bg-[#0F766E] hover:bg-[#115E59] hover:scale-105 text-white text-xs font-bold flex items-center justify-center overflow-hidden ring-2 ring-transparent hover:ring-teal-200 transition-all duration-200 focus:outline-none focus:ring-teal-300 shrink-0 cursor-pointer"
       >
         {user.avatarUrl ? (
           <img src={user.avatarUrl} alt={user.name} className="w-full h-full object-cover" />
@@ -88,7 +88,7 @@ export default function ProfileMenu() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-white rounded-xl border border-slate-200 shadow-xl z-50 overflow-hidden">
+        <div className="mc-glass-dropdown mc-dropdown-enter origin-top-right absolute right-0 mt-2 w-72 sm:w-80 rounded-xl border z-50 overflow-hidden">
           <div className="p-5 text-center border-b border-slate-100">
             <div className="w-14 h-14 rounded-full bg-[#0F766E] text-white text-lg font-bold flex items-center justify-center mx-auto overflow-hidden shadow-xs">
               {user.avatarUrl ? (
@@ -154,7 +154,7 @@ export default function ProfileMenu() {
           </div>
 
           {!editing && (
-            <div className="p-2 bg-slate-50">
+            <div className="p-2 bg-white/45 border-t border-white/60">
               <button
                 type="button"
                 onClick={() => {

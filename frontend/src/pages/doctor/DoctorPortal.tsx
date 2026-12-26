@@ -36,7 +36,7 @@ export function DoctorDashboard() {
         <h1 className="text-2xl font-bold text-slate-900">Doctor Workspace</h1>
         <DateRangeFilter value={range} onChange={setRange} />
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="mc-stagger grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard label="Today's Appointments" value={stats.todayAppointments ?? 0} icon={CalendarCheck} />
         <MetricCard label="Confirmed" value={stats.confirmedAppointments ?? 0} icon={Clock} accent="text-[#0284C7] bg-sky-50" />
         <MetricCard label="Waiting Queue" value={stats.waitingPatients ?? 0} icon={Users} accent="text-purple-700 bg-purple-50" />

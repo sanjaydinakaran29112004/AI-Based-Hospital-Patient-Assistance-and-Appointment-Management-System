@@ -8,6 +8,7 @@ import {
 import api from '../../services/api';
 import { SkeletonLoader, EmptyState } from '../../components/UI';
 import ChatWidget from '../../components/ChatWidget';
+import ScrollReveal from '../../components/ScrollReveal';
 
 export function HomePage() {
   const { data: branches = [] } = useQuery({
@@ -21,10 +22,10 @@ export function HomePage() {
 
   return (
     <div>
-      <section className="bg-[#0F172A] text-white py-20 px-4">
+      <section className="mc-hero-mesh text-white py-20 px-4">
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
           <div>
-            <span className="inline-block px-3 py-1 rounded-full bg-[#0F766E]/30 border border-teal-500/40 text-teal-200 text-xs font-semibold uppercase tracking-wide mb-4">
+            <span className="inline-block px-3.5 py-1.5 rounded-full bg-[#0F766E]/35 backdrop-blur-md border border-teal-400/40 text-teal-100 text-xs font-semibold uppercase tracking-wide mb-4 shadow-xs">
               Enterprise Healthcare Operations Platform
             </span>
             <h1 className="text-4xl sm:text-5xl font-bold leading-tight">
@@ -34,63 +35,69 @@ export function HomePage() {
               Discover specialists across our hospital branches, book conflict-free consultation slots, track live queue tokens, and get 24/7 administrative guidance.
             </p>
             <div className="mt-8 flex flex-wrap gap-4">
-              <Link to="/doctors" className="px-6 py-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold text-sm flex items-center gap-2">
+              <Link to="/doctors" className="px-6 py-3 rounded-xl bg-[#0F766E] hover:bg-[#115E59] border border-teal-300/30 text-white font-semibold text-sm flex items-center gap-2">
                 Find a Doctor <ArrowRight className="w-4 h-4" />
               </Link>
-              <Link to="/ai-assistant" className="px-6 py-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold text-sm flex items-center gap-2">
+              <Link to="/ai-assistant" className="px-6 py-3 rounded-xl bg-white/10 hover:bg-white/18 backdrop-blur-md border border-white/20 text-white font-semibold text-sm flex items-center gap-2 shadow-sm">
                 <Bot className="w-4 h-4 text-[#0284C7]" /> AI Patient Assistant
               </Link>
             </div>
           </div>
 
-          <div className="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 grid grid-cols-2 gap-4">
-            <div className="bg-slate-900/70 rounded-xl p-4 border border-slate-700/60">
+          <div className="mc-stagger mc-glass-dark rounded-2xl p-6 grid grid-cols-2 gap-4">
+            <div className="mc-card-enter mc-glass-dark-tile rounded-xl p-4">
               <p className="text-2xl font-bold text-white">{branches.length || 3}</p>
-              <p className="text-xs text-slate-400 mt-1">Hospital Branches</p>
+              <p className="text-xs text-slate-300 mt-1">Hospital Branches</p>
             </div>
-            <div className="bg-slate-900/70 rounded-xl p-4 border border-slate-700/60">
+            <div className="mc-card-enter mc-glass-dark-tile rounded-xl p-4">
               <p className="text-2xl font-bold text-white">{departments.length || 10}</p>
-              <p className="text-xs text-slate-400 mt-1">Clinical Departments</p>
+              <p className="text-xs text-slate-300 mt-1">Clinical Departments</p>
             </div>
-            <div className="bg-slate-900/70 rounded-xl p-4 border border-slate-700/60">
-              <p className="text-2xl font-bold text-[#0284C7]">Live Queue</p>
-              <p className="text-xs text-slate-400 mt-1">Real-Time Token Tracking</p>
+            <div className="mc-card-enter mc-glass-dark-tile rounded-xl p-4">
+              <p className="text-2xl font-bold text-sky-300">Live Queue</p>
+              <p className="text-xs text-slate-300 mt-1">Real-Time Token Tracking</p>
             </div>
-            <div className="bg-slate-900/70 rounded-xl p-4 border border-slate-700/60">
-              <p className="text-2xl font-bold text-teal-400">24/7 AI</p>
-              <p className="text-xs text-slate-400 mt-1">Administrative Helpdesk</p>
+            <div className="mc-card-enter mc-glass-dark-tile rounded-xl p-4">
+              <p className="text-2xl font-bold text-teal-300">24/7 AI</p>
+              <p className="text-xs text-slate-300 mt-1">Administrative Helpdesk</p>
             </div>
           </div>
         </div>
       </section>
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-2xl font-bold text-slate-900">Our Hospital Branches</h2>
-          <Link to="/branches" className="text-sm font-semibold text-[#0F766E] hover:underline">View All Branches</Link>
-        </div>
+        <ScrollReveal>
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-2xl font-bold text-slate-900">Our Hospital Branches</h2>
+            <Link to="/branches" className="text-sm font-semibold text-[#0F766E] hover:underline">View All Branches</Link>
+          </div>
+        </ScrollReveal>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {branches.slice(0, 3).map((b: any) => (
-            <div key={b._id} className="bg-white p-6 rounded-xl border border-slate-200">
-              <span className="text-xs font-bold px-2.5 py-1 rounded bg-teal-50 text-[#0F766E]">{b.code}</span>
-              <h3 className="mt-3 font-bold text-lg text-slate-900">{b.name}</h3>
-              <p className="mt-1.5 text-sm text-slate-600">{b.address}, {b.city}</p>
-              <p className="mt-2 text-xs text-slate-500">{b.operatingHours}</p>
-            </div>
+          {branches.slice(0, 3).map((b: any, idx: number) => (
+            <ScrollReveal key={b._id} delayMs={idx * 70}>
+              <div className="mc-glass-panel mc-card-hover p-6 rounded-2xl border h-full">
+                <span className="mc-glass-pill text-xs font-bold px-2.5 py-1 rounded-full bg-teal-50/80 border border-teal-200/70 text-[#0F766E]">{b.code}</span>
+                <h3 className="mt-3 font-bold text-lg text-slate-900">{b.name}</h3>
+                <p className="mt-1.5 text-sm text-slate-600">{b.address}, {b.city}</p>
+                <p className="mt-2 text-xs text-slate-500">{b.operatingHours}</p>
+              </div>
+            </ScrollReveal>
           ))}
         </div>
       </section>
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-14">
-        <div className="bg-[#0F766E] text-white rounded-2xl p-8 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div>
-            <h3 className="text-xl font-bold">Ready to Schedule Your Consultation?</h3>
-            <p className="text-teal-100 text-sm mt-1">Register as a patient or log in to book available slots across all branches.</p>
+        <ScrollReveal>
+          <div className="mc-glass-cta mc-card-hover text-white rounded-2xl p-8 flex flex-col md:flex-row items-center justify-between gap-6">
+            <div>
+              <h3 className="text-xl font-bold">Ready to Schedule Your Consultation?</h3>
+              <p className="text-teal-50/90 text-sm mt-1">Register as a patient or log in to book available slots across all branches.</p>
+            </div>
+            <Link to="/register" className="px-6 py-3 rounded-xl bg-white/95 text-[#0F766E] font-semibold text-sm hover:bg-white shadow-md shrink-0 transition-transform duration-200 hover:-translate-y-0.5">
+              Create Patient Account
+            </Link>
           </div>
-          <Link to="/register" className="px-6 py-3 rounded-lg bg-white text-[#0F766E] font-semibold text-sm hover:bg-teal-50 shrink-0">
-            Create Patient Account
-          </Link>
-        </div>
+        </ScrollReveal>
       </section>
     </div>
   );

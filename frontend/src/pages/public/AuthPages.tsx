@@ -62,7 +62,7 @@ export function LoginPage() {
 
   return (
     <div className="max-w-md mx-auto px-4 py-12">
-      <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-xs">
+      <div className="mc-glass-modal mc-card-enter rounded-2xl border p-8">
         <div className="text-center mb-6">
           <div className="w-12 h-12 rounded-xl bg-teal-50 text-[#0F766E] flex items-center justify-center mx-auto mb-3">
             <HeartPulse className="w-6 h-6" />
@@ -72,9 +72,9 @@ export function LoginPage() {
         </div>
 
         {params.get('expired') === 'true' && (
-          <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">Session expired. Please sign in again.</div>
+          <div className="mc-dropdown-enter mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">Session expired. Please sign in again.</div>
         )}
-        {error && <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
+        {error && <div className="mc-dropdown-enter mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
@@ -141,10 +141,10 @@ export function RegisterPage() {
 
   return (
     <div className="max-w-lg mx-auto px-4 py-12">
-      <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-xs">
+      <div className="mc-glass-modal mc-card-enter rounded-2xl border p-8">
         <h1 className="text-2xl font-bold text-slate-900">Patient Registration</h1>
         <p className="text-sm text-slate-500 mt-1">Create your patient account to book appointments and track queue tokens.</p>
-        {error && <div className="mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
+        {error && <div className="mc-dropdown-enter mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
         <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
           <input {...register('name')} required placeholder="Full Name" className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg" />
           <input {...register('email')} type="email" required placeholder="Email Address" className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg" />

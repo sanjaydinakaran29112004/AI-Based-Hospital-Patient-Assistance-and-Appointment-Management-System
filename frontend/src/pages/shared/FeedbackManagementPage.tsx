@@ -244,7 +244,7 @@ export function AdminFeedbackPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-slate-900">Patient Feedback Management</h1>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+      <div className="mc-stagger grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
         <MetricCard label="Total Feedback" value={analytics?.totalFeedback ?? 0} icon={MessageSquare} />
         <MetricCard label="Average Rating" value={`${analytics?.averageRating ?? 0} ★`} icon={Star} accent="text-amber-700 bg-amber-50" />
         <MetricCard label="Positive (4-5★)" value={analytics?.positiveCount ?? 0} icon={ThumbsUp} accent="text-emerald-700 bg-emerald-50" />

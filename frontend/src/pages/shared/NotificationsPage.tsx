@@ -57,9 +57,9 @@ export default function NotificationsPage() {
       </div>
 
       {isLoading ? <SkeletonLoader /> : notifications.length === 0 ? <EmptyState title="No notifications" /> : (
-        <div className="space-y-3">
+        <div className="mc-stagger space-y-3">
           {notifications.map((n: any) => (
-            <div key={n._id} className={`rounded-xl border p-4 flex items-start justify-between gap-4 ${n.isRead ? 'bg-white border-slate-200' : 'bg-teal-50/40 border-teal-200'}`}>
+            <div key={n._id} className={`mc-card-enter mc-card-hover rounded-2xl border p-4 flex items-start justify-between gap-4 ${n.isRead ? 'mc-glass-panel' : 'bg-teal-50/65 backdrop-blur-md border-teal-200/80 shadow-sm'}`}>
               <div className="flex items-start gap-3">
                 <Bell className="w-5 h-5 text-[#0F766E] shrink-0 mt-0.5" />
                 <div>

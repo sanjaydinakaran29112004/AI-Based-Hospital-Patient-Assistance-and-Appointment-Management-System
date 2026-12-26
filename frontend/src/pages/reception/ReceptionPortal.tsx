@@ -35,7 +35,7 @@ export function ReceptionDashboard() {
         <h1 className="text-2xl font-bold text-slate-900">Reception Workspace</h1>
         <DateRangeFilter value={range} onChange={setRange} />
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="mc-stagger grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard label="Today's Appointments" value={stats.todayAppointments ?? 0} icon={CalendarCheck} />
         <MetricCard label="Pending Check-In" value={stats.confirmedAppointments ?? 0} icon={Users} accent="text-[#0284C7] bg-sky-50" />
         <MetricCard label="Waiting in Queue" value={stats.waitingPatients ?? 0} icon={Clock} accent="text-purple-700 bg-purple-50" />
@@ -233,7 +233,7 @@ export function ReceptionBookPage() {
           </button>
 
           {patientDropdownOpen && (
-            <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden">
+            <div className="mc-glass-dropdown mc-dropdown-enter origin-top absolute z-30 mt-1 w-full rounded-lg border overflow-hidden">
               <div className="p-2 border-b border-slate-100 flex items-center gap-2 bg-slate-50">
                 <Search className="w-4 h-4 text-slate-400 shrink-0" />
                 <input

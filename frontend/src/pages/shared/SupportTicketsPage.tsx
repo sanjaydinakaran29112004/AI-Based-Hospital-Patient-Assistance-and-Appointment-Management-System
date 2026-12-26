@@ -367,7 +367,7 @@ export function AdminSupportTicketsPage() {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="mc-stagger grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <MetricCard label="Total Tickets" value={analytics?.totalTickets ?? 0} icon={Ticket} />
         <MetricCard label="Open" value={analytics?.openTickets ?? 0} icon={AlertCircle} accent="text-rose-700 bg-rose-50" />
         <MetricCard label="In Progress" value={analytics?.inProgressTickets ?? 0} icon={Clock} accent="text-[#0284C7] bg-sky-50" />
