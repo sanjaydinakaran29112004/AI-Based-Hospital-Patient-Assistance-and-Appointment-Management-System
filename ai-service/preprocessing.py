@@ -5,7 +5,7 @@ _BASIC_STOPWORDS = {
     "a", "an", "the", "and", "or", "but", "if", "of", "at", "by", "for", "with",
     "about", "to", "from", "in", "out", "on", "off", "over", "under", "again",
     "then", "once", "here", "there", "all", "any", "both", "each", "few", "more",
-    "most", "other", "some", "such", "no", "nor", "not", "only", "own", "same",
+    "most", "other", "some", "such", "nor", "only", "own", "same",
     "so", "than", "too", "very", "s", "t", "just", "don", "now", "i", "me", "my",
     "we", "our", "you", "your", "it", "its", "they", "them", "this", "that",
 }

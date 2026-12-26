@@ -23,6 +23,7 @@ invoiceSchema.pre('save', function (next) {
   }
   next();
 });
+invoiceSchema.index({ appointment: 1 }, { unique: true });
 invoiceSchema.index({ patient: 1, createdAt: -1 });
 invoiceSchema.index({ branch: 1, paymentStatus: 1 });
 export const Invoice = mongoose.model('Invoice', invoiceSchema);

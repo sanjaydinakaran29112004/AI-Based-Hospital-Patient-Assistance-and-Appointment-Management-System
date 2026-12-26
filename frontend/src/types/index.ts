@@ -8,6 +8,7 @@ export interface AuthUser {
   permissions: string[];
   assignedBranch?: string | null;
   phone?: string;
+  avatarUrl?: string;
   patientId?: string;
   patientCode?: string;
   doctorId?: string;

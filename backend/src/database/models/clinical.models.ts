@@ -57,6 +57,8 @@ const appointmentSchema = new Schema(
     adminNotes: { type: String, default: '', trim: true },
     checkedInAt: { type: Date },
     completedAt: { type: Date },
+    hiddenFromPatient: { type: Boolean, default: false },
+    hiddenFromPatientAt: { type: Date },
   },
   { timestamps: true }
 );
@@ -124,4 +126,11 @@ const queueTokenSchema = new Schema(
   { timestamps: true }
 );
 queueTokenSchema.index({ branch: 1, doctor: 1, queueDate: 1 });
+queueTokenSchema.index({ branch: 1, queueDate: 1, tokenNumber: 1 }, { unique: true });
 export const QueueToken = mongoose.model('QueueToken', queueTokenSchema);
+
+const counterSchema = new Schema({
+  _id: { type: String, required: true },
+  seq: { type: Number, default: 0 },
+});
+export const Counter = mongoose.model('Counter', counterSchema);

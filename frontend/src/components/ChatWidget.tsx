@@ -10,6 +10,18 @@ const QUICK_PROMPTS = [
   'Where can I view my invoices?',
 ];
 
+function getVisitorSessionId(): string {
+  const key = 'medcare_ai_session_id';
+  let sid = sessionStorage.getItem(key);
+  if (!sid || sid.length < 16) {
+    sid = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? `vis-${crypto.randomUUID()}`
+      : `vis-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
+    sessionStorage.setItem(key, sid);
+  }
+  return sid;
+}
+
 export default function ChatWidget() {
   const [messages, setMessages] = useState<any[]>([
     {
@@ -21,11 +33,22 @@ export default function ChatWidget() {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [aiAvailable, setAiAvailable] = useState(true);
+  const [sessionId] = useState<string>(() => getVisitorSessionId());
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api.get('/ai/health').then((res) => setAiAvailable(res.data.available)).catch(() => setAiAvailable(false));
-  }, []);
+    api.get('/ai/history', { params: { sessionId } }).then((res) => {
+      const hist = res.data.data || [];
+      if (hist.length > 0) {
+        const mapped = hist.flatMap((h: any) => [
+          { sender: 'user', text: h.userMessage },
+          { sender: 'bot', text: h.botResponse, intent: h.predictedIntent, confidence: h.confidence, modelVersion: h.modelVersion },
+        ]);
+        setMessages((prev) => [prev[0], ...mapped]);
+      }
+    }).catch(() => {});
+  }, [sessionId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -39,7 +62,7 @@ export default function ChatWidget() {
     setSending(true);
 
     try {
-      const res = await api.post('/ai/chat', { message: trimmed, sessionId: 'enterprise-web' });
+      const res = await api.post('/ai/chat', { message: trimmed, sessionId });
       const d = res.data.data;
       setAiAvailable(d.aiServiceAvailable);
       setMessages((prev) => [

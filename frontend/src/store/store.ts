@@ -1,26 +1,40 @@
 import { configureStore, createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { AuthUser, ToastItem } from '../types';
+import {
+  clearAuthSession,
+  getAccessToken,
+  getStoredUser,
+  setAuthSession,
+  setStoredUser,
+} from '../services/authStorage';
 
-const savedUser = localStorage.getItem('medcare_user');
+const savedToken = getAccessToken();
+const parsedSavedUser = savedToken ? getStoredUser() : null;
 
 const authSlice = createSlice({
   name: 'auth',
   initialState: {
-    user: savedUser ? (JSON.parse(savedUser) as AuthUser) : null,
+    user: parsedSavedUser,
+    authChecked: !savedToken,
     selectedBranchId: '' as string,
   },
   reducers: {
     setCredentials(state, action: PayloadAction<{ user: AuthUser; accessToken: string; refreshToken: string }>) {
       state.user = action.payload.user;
-      localStorage.setItem('medcare_access_token', action.payload.accessToken);
-      localStorage.setItem('medcare_refresh_token', action.payload.refreshToken);
-      localStorage.setItem('medcare_user', JSON.stringify(action.payload.user));
+      state.authChecked = true;
+      state.selectedBranchId = '';
+      setAuthSession(action.payload.user, action.payload.accessToken, action.payload.refreshToken);
+    },
+    setValidatedUser(state, action: PayloadAction<AuthUser>) {
+      state.user = action.payload;
+      state.authChecked = true;
+      setStoredUser(action.payload);
     },
     clearCredentials(state) {
       state.user = null;
-      localStorage.removeItem('medcare_access_token');
-      localStorage.removeItem('medcare_refresh_token');
-      localStorage.removeItem('medcare_user');
+      state.authChecked = true;
+      state.selectedBranchId = '';
+      clearAuthSession();
     },
     setSelectedBranch(state, action: PayloadAction<string>) {
       state.selectedBranchId = action.payload;
@@ -51,7 +65,7 @@ const uiSlice = createSlice({
   },
 });
 
-export const { setCredentials, clearCredentials, setSelectedBranch } = authSlice.actions;
+export const { setCredentials, setValidatedUser, clearCredentials, setSelectedBranch } = authSlice.actions;
 export const { addToast, removeToast, toggleSidebar } = uiSlice.actions;
 
 export const store = configureStore({

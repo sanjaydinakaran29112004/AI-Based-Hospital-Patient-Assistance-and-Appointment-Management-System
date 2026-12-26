@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard, User, Building2, Stethoscope, CalendarPlus, CalendarCheck,
   Bot, Bell, Settings, Users, Clock, HelpCircle, BarChart3, LogOut,
   HeartPulse, Menu, X, CreditCard, Ticket, MessageSquare, ShieldCheck,
-  ClipboardList, ChevronLeft, ChevronRight,
+  ClipboardList, ChevronLeft, ChevronRight, UserCheck,
 } from 'lucide-react';
 import { RootState, clearCredentials, setSelectedBranch, toggleSidebar, addToast } from '../store/store';
 import { UserRole } from '../types';
 import api from '../services/api';
+import { getRefreshToken } from '../services/authStorage';
 import { getSocket, disconnectSocket } from '../services/socket';
+import ProfileMenu from '../components/ProfileMenu';
 
 const ROLE_MENUS: Record<UserRole, { to: string; label: string; icon: any }[]> = {
   super_admin: [
@@ -18,27 +21,33 @@ const ROLE_MENUS: Record<UserRole, { to: string; label: string; icon: any }[]> =
     { to: '/admin/branches', label: 'Hospital Branches', icon: Building2 },
     { to: '/admin/departments', label: 'Departments', icon: ClipboardList },
     { to: '/admin/doctors', label: 'Doctors', icon: Stethoscope },
+    { to: '/admin/receptionists', label: 'Receptionists', icon: UserCheck },
     { to: '/admin/patients', label: 'Patients', icon: Users },
+    { to: '/admin/users', label: 'Users & Roles', icon: ShieldCheck },
     { to: '/admin/appointments', label: 'Appointments', icon: CalendarCheck },
     { to: '/admin/queue', label: 'Live Queue', icon: Clock },
     { to: '/admin/billing', label: 'Billing & Invoices', icon: CreditCard },
     { to: '/admin/kb', label: 'AI Knowledge & FAQs', icon: HelpCircle },
     { to: '/admin/reports', label: 'Reports & Analytics', icon: BarChart3 },
     { to: '/admin/tickets', label: 'Support Tickets', icon: Ticket },
+    { to: '/admin/feedback', label: 'Patient Feedback', icon: MessageSquare },
     { to: '/admin/audit-logs', label: 'Audit Logs', icon: ShieldCheck },
     { to: '/admin/settings', label: 'Global Settings', icon: Settings },
   ],
   hospital_admin: [
-    { to: '/admin/dashboard', label: 'Branch Dashboard', icon: LayoutDashboard },
-    { to: '/admin/departments', label: 'Departments', icon: ClipboardList },
-    { to: '/admin/doctors', label: 'Doctors', icon: Stethoscope },
-    { to: '/admin/patients', label: 'Patients', icon: Users },
-    { to: '/admin/appointments', label: 'Appointments', icon: CalendarCheck },
-    { to: '/admin/queue', label: 'Live Queue', icon: Clock },
-    { to: '/admin/billing', label: 'Billing & Invoices', icon: CreditCard },
-    { to: '/admin/kb', label: 'AI Knowledge & FAQs', icon: HelpCircle },
-    { to: '/admin/reports', label: 'Reports & Analytics', icon: BarChart3 },
-    { to: '/admin/tickets', label: 'Support Tickets', icon: Ticket },
+    { to: '/hospital-admin/dashboard', label: 'Hospital Admin Dashboard', icon: LayoutDashboard },
+    { to: '/hospital-admin/departments', label: 'Departments', icon: ClipboardList },
+    { to: '/hospital-admin/doctors', label: 'Doctors', icon: Stethoscope },
+    { to: '/hospital-admin/receptionists', label: 'Receptionists', icon: UserCheck },
+    { to: '/hospital-admin/patients', label: 'Patients', icon: Users },
+    { to: '/hospital-admin/users', label: 'Branch Users', icon: ShieldCheck },
+    { to: '/hospital-admin/appointments', label: 'Appointments', icon: CalendarCheck },
+    { to: '/hospital-admin/queue', label: 'Live Queue', icon: Clock },
+    { to: '/hospital-admin/billing', label: 'Billing & Invoices', icon: CreditCard },
+    { to: '/hospital-admin/kb', label: 'AI Knowledge & FAQs', icon: HelpCircle },
+    { to: '/hospital-admin/reports', label: 'Reports & Analytics', icon: BarChart3 },
+    { to: '/hospital-admin/tickets', label: 'Support Tickets', icon: Ticket },
+    { to: '/hospital-admin/feedback', label: 'Patient Feedback', icon: MessageSquare },
   ],
   doctor: [
     { to: '/doctor/dashboard', label: 'Doctor Dashboard', icon: LayoutDashboard },
@@ -77,6 +86,7 @@ export default function DashboardLayout() {
   const selectedBranchId = useSelector((s: RootState) => s.auth.selectedBranchId);
   const collapsed = useSelector((s: RootState) => s.ui.sidebarCollapsed);
   const dispatch = useDispatch();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -88,6 +98,10 @@ export default function DashboardLayout() {
     api.get('/notifications').then((r) => setUnreadCount(r.data.unreadCount || 0)).catch(() => {});
 
     const socket = getSocket();
+    const staffBranchId = user?.assignedBranch || user?.branch?._id;
+    if (staffBranchId && user && ['hospital_admin', 'receptionist', 'doctor'].includes(user.role)) {
+      socket.emit('join:branch', staffBranchId);
+    }
     socket.on('notification:new', (notif: any) => {
       setUnreadCount((c) => c + 1);
       dispatch(addToast({ message: notif.title, type: 'info' }));
@@ -95,15 +109,17 @@ export default function DashboardLayout() {
     return () => {
       socket.off('notification:new');
     };
-  }, [dispatch]);
+  }, [dispatch, user]);
 
   const menu = user ? ROLE_MENUS[user.role] || [] : [];
 
   const handleLogout = async () => {
     try {
-      await api.post('/auth/logout', { refreshToken: localStorage.getItem('medcare_refresh_token') });
+      const rt = getRefreshToken();
+      await api.post('/auth/logout', rt ? { refreshToken: rt } : {});
     } catch {}
     disconnectSocket();
+    queryClient.clear();
     dispatch(clearCredentials());
     navigate('/login');
   };
@@ -113,11 +129,11 @@ export default function DashboardLayout() {
   return (
     <div className="min-h-screen flex bg-[#F8FAFC]">
       <aside
-        className={`fixed inset-y-0 left-0 z-40 bg-[#0F172A] text-slate-200 flex flex-col transition-all lg:static ${
+        className={`fixed inset-y-0 left-0 z-40 h-screen bg-[#0F172A] text-slate-200 flex flex-col shrink-0 transition-all lg:sticky lg:top-0 ${
           collapsed ? 'w-20' : 'w-64'
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800">
+        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800 shrink-0">
           <Link to="/" className="flex items-center gap-2.5 text-white font-bold overflow-hidden">
             <HeartPulse className="w-6 h-6 text-[#0284C7] shrink-0" />
             {!collapsed && <span className="truncate">MedCare CRM</span>}
@@ -158,7 +174,7 @@ export default function DashboardLayout() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-800">
+        <div className="p-3 border-t border-slate-800 shrink-0 bg-[#0F172A]">
           <button
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-rose-300 hover:bg-slate-800"
@@ -199,7 +215,7 @@ export default function DashboardLayout() {
               </select>
             )}
             <Link
-              to={`/${user?.role === 'super_admin' || user?.role === 'hospital_admin' ? 'admin/dashboard' : user?.role === 'receptionist' ? 'reception/notifications' : `${user?.role}/notifications`}`}
+              to={`/${user?.role === 'super_admin' ? 'admin/notifications' : user?.role === 'hospital_admin' ? 'hospital-admin/notifications' : user?.role === 'receptionist' ? 'reception/notifications' : `${user?.role}/notifications`}`}
               className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100"
             >
               <Bell className="w-5 h-5" />
@@ -212,6 +228,7 @@ export default function DashboardLayout() {
             <Link to="/" className="text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
               Public Site
             </Link>
+            <ProfileMenu />
           </div>
         </header>
 

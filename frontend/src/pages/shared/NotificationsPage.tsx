@@ -1,9 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CheckCheck } from 'lucide-react';
+import { useDispatch } from 'react-redux';
+import { Bell, CheckCheck, Trash2 } from 'lucide-react';
 import api from '../../services/api';
+import { addToast } from '../../store/store';
 import { SkeletonLoader, EmptyState } from '../../components/UI';
 
 export default function NotificationsPage() {
+  const dispatch = useDispatch();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ['notifications'],
@@ -19,20 +22,37 @@ export default function NotificationsPage() {
 
   const markAllRead = async () => {
     await api.patch('/notifications/read-all');
+    dispatch(addToast({ message: 'All notifications marked as read', type: 'success' }));
+    qc.invalidateQueries({ queryKey: ['notifications'] });
+  };
+
+  const deleteOne = async (id: string) => {
+    await api.delete(`/notifications/${id}`);
+    qc.invalidateQueries({ queryKey: ['notifications'] });
+  };
+
+  const clearAll = async () => {
+    await api.delete('/notifications');
+    dispatch(addToast({ message: 'All notifications cleared', type: 'success' }));
     qc.invalidateQueries({ queryKey: ['notifications'] });
   };
 
   return (
     <div className="max-w-3xl space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Notification Center</h1>
           <p className="text-sm text-slate-500">Unread: {data?.unreadCount ?? 0}</p>
         </div>
         {notifications.length > 0 && (
-          <button onClick={markAllRead} className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 inline-flex items-center gap-1.5">
-            <CheckCheck className="w-4 h-4 text-[#0F766E]" /> Mark All Read
-          </button>
+          <div className="flex gap-2">
+            <button onClick={markAllRead} className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 inline-flex items-center gap-1.5">
+              <CheckCheck className="w-4 h-4 text-[#0F766E]" /> Mark All Read
+            </button>
+            <button onClick={clearAll} className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-rose-200 text-rose-700 bg-white hover:bg-rose-50 inline-flex items-center gap-1.5">
+              <Trash2 className="w-4 h-4" /> Clear All
+            </button>
+          </div>
         )}
       </div>
 
@@ -47,11 +67,16 @@ export default function NotificationsPage() {
                   <p className="text-sm text-slate-600 mt-0.5">{n.message}</p>
                 </div>
               </div>
-              {!n.isRead && (
-                <button onClick={() => markRead(n._id)} className="text-xs font-semibold text-[#0F766E] hover:underline shrink-0">
-                  Mark Read
+              <div className="flex items-center gap-3 shrink-0">
+                {!n.isRead && (
+                  <button onClick={() => markRead(n._id)} className="text-xs font-semibold text-[#0F766E] hover:underline">
+                    Mark Read
+                  </button>
+                )}
+                <button onClick={() => deleteOne(n._id)} className="text-xs font-semibold text-rose-600 hover:underline">
+                  Delete
                 </button>
-              )}
+              </div>
             </div>
           ))}
         </div>

@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 import joblib
 import numpy as np
@@ -25,6 +26,14 @@ _EMERGENCY_KEYWORDS = {
 }
 
 
+_EMERGENCY_REGEX = re.compile(
+    r"\b(?:" + "|".join(re.escape(k) for k in sorted(_EMERGENCY_KEYWORDS, key=len, reverse=True)) + r")\b"
+)
+_MEDICAL_REGEX = re.compile(
+    r"\b(?:" + "|".join(re.escape(k) for k in sorted(_MEDICAL_KEYWORDS, key=len, reverse=True)) + r")\b"
+)
+
+
 class EnterpriseAIService:
     def __init__(self):
         self.intent_model = joblib.load(MODELS_DIR / "intent_model.joblib")
@@ -40,7 +49,7 @@ class EnterpriseAIService:
     def predict_intent(self, message: str) -> dict:
         lowered = message.lower()
 
-        if any(kw in lowered for kw in _EMERGENCY_KEYWORDS):
+        if _EMERGENCY_REGEX.search(lowered):
             return {
                 "intent": "emergency_referral",
                 "confidence": 1.0,
@@ -49,7 +58,7 @@ class EnterpriseAIService:
                 "model_version": self.dataset_version,
             }
 
-        if any(kw in lowered for kw in _MEDICAL_KEYWORDS):
+        if _MEDICAL_REGEX.search(lowered):
             return {
                 "intent": "medical_disclaimer",
                 "confidence": 1.0,
@@ -97,7 +106,7 @@ class EnterpriseAIService:
         best_idx = int(np.argmax(sims))
         best_score = float(sims[best_idx])
 
-        if best_score < 0.15:
+        if best_score < 0.20:
             return {"matched": False, "score": round(best_score, 4)}
 
         best_doc = documents[best_idx]

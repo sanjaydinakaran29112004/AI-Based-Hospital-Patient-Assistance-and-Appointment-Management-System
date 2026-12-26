@@ -1,5 +1,10 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import ProtectedRoute from './routes/ProtectedRoute';
+import { useDispatch, useSelector } from 'react-redux';
+import { RootState, setValidatedUser, clearCredentials } from './store/store';
+import api from './services/api';
+import { getAccessToken } from './services/authStorage';
+import ProtectedRoute, { getRoleHome } from './routes/ProtectedRoute';
 import PublicLayout from './layouts/PublicLayout';
 import DashboardLayout from './layouts/DashboardLayout';
 import { ToastContainer } from './components/UI';
@@ -28,13 +33,39 @@ import {
 
 import {
   AdminDashboard, AdminBranchesPage, AdminDepartmentsPage, AdminDoctorsPage,
-  AdminPatientsPage, AdminAppointmentsPage, AdminKbFaqsPage,
-  AdminReportsPage, AdminAuditSettingsPage,
+  AdminReceptionistsPage, AdminPatientsPage, AdminUsersPage, AdminAppointmentsPage,
+  AdminKbFaqsPage, AdminReportsPage, AdminAuditSettingsPage,
 } from './pages/admin/AdminPortal';
 
 import NotificationsPage from './pages/shared/NotificationsPage';
 
+function BookRedirect() {
+  const user = useSelector((s: RootState) => s.auth.user);
+  if (user?.role === 'patient') return <Navigate to="/patient/book-appointment" replace />;
+  if (user) return <Navigate to={getRoleHome(user.role)} replace />;
+  return <Navigate to="/login" replace />;
+}
+
 export default function App() {
+  const dispatch = useDispatch();
+
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!token) return;
+    api
+      .get('/auth/me')
+      .then((res) => {
+        if (res.data?.user?.role) {
+          dispatch(setValidatedUser(res.data.user));
+        } else {
+          dispatch(clearCredentials());
+        }
+      })
+      .catch(() => {
+        dispatch(clearCredentials());
+      });
+  }, [dispatch]);
+
   return (
     <BrowserRouter>
       <ToastContainer />
@@ -50,7 +81,7 @@ export default function App() {
           <Route path="/health-resources" element={<ServicesFacilitiesPage mode="resources" />} />
           <Route path="/doctors" element={<FindDoctorsPage />} />
           <Route path="/doctors/:id" element={<DoctorDetailsPage />} />
-          <Route path="/book-appointment" element={<Navigate to="/login" replace />} />
+          <Route path="/book-appointment" element={<BookRedirect />} />
           <Route path="/ai-assistant" element={<AiAssistantPage />} />
           <Route path="/faq" element={<FaqPage />} />
           <Route path="/contact" element={<ContactPage />} />
@@ -93,20 +124,41 @@ export default function App() {
           <Route path="notifications" element={<NotificationsPage />} />
         </Route>
 
-        <Route path="/admin" element={<ProtectedRoute allowedRoles={['super_admin', 'hospital_admin']}><DashboardLayout /></ProtectedRoute>}>
+        <Route path="/admin" element={<ProtectedRoute allowedRoles={['super_admin']}><DashboardLayout /></ProtectedRoute>}>
           <Route path="dashboard" element={<AdminDashboard />} />
           <Route path="branches" element={<AdminBranchesPage />} />
           <Route path="departments" element={<AdminDepartmentsPage />} />
           <Route path="doctors" element={<AdminDoctorsPage />} />
+          <Route path="receptionists" element={<AdminReceptionistsPage />} />
           <Route path="patients" element={<AdminPatientsPage />} />
+          <Route path="users" element={<AdminUsersPage />} />
           <Route path="appointments" element={<AdminAppointmentsPage />} />
           <Route path="queue" element={<CheckInQueuePage />} />
           <Route path="billing" element={<ReceptionBillingPage />} />
           <Route path="kb" element={<AdminKbFaqsPage />} />
           <Route path="reports" element={<AdminReportsPage />} />
           <Route path="tickets" element={<AdminAuditSettingsPage mode="tickets" />} />
+          <Route path="feedback" element={<AdminAuditSettingsPage mode="feedback" />} />
           <Route path="audit-logs" element={<AdminAuditSettingsPage mode="audit" />} />
           <Route path="settings" element={<AdminAuditSettingsPage mode="settings" />} />
+          <Route path="notifications" element={<NotificationsPage />} />
+        </Route>
+
+        <Route path="/hospital-admin" element={<ProtectedRoute allowedRoles={['hospital_admin']}><DashboardLayout /></ProtectedRoute>}>
+          <Route path="dashboard" element={<AdminDashboard />} />
+          <Route path="departments" element={<AdminDepartmentsPage />} />
+          <Route path="doctors" element={<AdminDoctorsPage />} />
+          <Route path="receptionists" element={<AdminReceptionistsPage />} />
+          <Route path="patients" element={<AdminPatientsPage />} />
+          <Route path="users" element={<AdminUsersPage />} />
+          <Route path="appointments" element={<AdminAppointmentsPage />} />
+          <Route path="queue" element={<CheckInQueuePage />} />
+          <Route path="billing" element={<ReceptionBillingPage />} />
+          <Route path="kb" element={<AdminKbFaqsPage />} />
+          <Route path="reports" element={<AdminReportsPage />} />
+          <Route path="tickets" element={<AdminAuditSettingsPage mode="tickets" />} />
+          <Route path="feedback" element={<AdminAuditSettingsPage mode="feedback" />} />
+          <Route path="notifications" element={<NotificationsPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />
