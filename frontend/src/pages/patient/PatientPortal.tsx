@@ -7,16 +7,32 @@ import api from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { addToast } from '../../store/store';
 import { MetricCard, SkeletonLoader, EmptyState, StatusBadge, ConfirmDialog } from '../../components/UI';
+import {
+  DateRangeKey,
+  DateRangeFilter,
+  ChartCard,
+  AnalyticsBarChart,
+  AnalyticsLineChart,
+  AnalyticsDonutChart,
+} from '../../components/DashboardCharts';
+import { SupportTicketsPage } from '../shared/SupportTicketsPage';
+import { PatientFeedbackPage } from '../shared/FeedbackManagementPage';
 
 export function PatientDashboard() {
+  const [range, setRange] = useState<DateRangeKey>('30d');
   const { data, isLoading } = useQuery({
     queryKey: ['patient-dashboard'],
     queryFn: async () => (await api.get('/dashboard/stats')).data,
+  });
+  const { data: analyticsData, isLoading: loadingCharts } = useQuery({
+    queryKey: ['patient-analytics', range],
+    queryFn: async () => (await api.get('/dashboard/analytics', { params: { range } })).data,
   });
 
   if (isLoading) return <SkeletonLoader rows={6} />;
   const stats = data?.stats || {};
   const recent = data?.recentAppointments || [];
+  const charts = analyticsData?.charts || {};
 
   return (
     <div className="space-y-6">
@@ -25,15 +41,40 @@ export function PatientDashboard() {
           <h1 className="text-2xl font-bold text-slate-900">Patient Dashboard</h1>
           <p className="text-sm text-slate-500">Manage your appointments, live queue tokens, and invoices</p>
         </div>
-        <Link to="/patient/book-appointment" className="px-4 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold inline-flex items-center gap-2 self-start">
-          <CalendarPlus className="w-4 h-4" /> Book Appointment
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <DateRangeFilter value={range} onChange={setRange} />
+          <Link to="/patient/book-appointment" className="px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold inline-flex items-center gap-2">
+            <CalendarPlus className="w-4 h-4" /> Book Appointment
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <MetricCard label="Upcoming Appointments" value={stats.upcomingAppointments ?? 0} icon={CalendarCheck} />
         <MetricCard label="Completed Visits" value={stats.completedAppointments ?? 0} icon={CheckCircle2} accent="text-emerald-700 bg-emerald-50" />
         <MetricCard label="Unread Notifications" value={stats.unreadNotifications ?? 0} icon={Bell} accent="text-amber-700 bg-amber-50" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <ChartCard title="Appointment History Timeline" subtitle="Your scheduled vs completed visits" loading={loadingCharts} empty={!(charts.appointmentTimeline?.length)}>
+          <AnalyticsLineChart
+            data={charts.appointmentTimeline || []}
+            xKey="period"
+            lines={[
+              { key: 'appointments', label: 'Booked', color: '#0284C7' },
+              { key: 'completed', label: 'Completed', color: '#0F766E' },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard title="Appointment Status Overview" subtitle="Current breakdown of your appointments" loading={loadingCharts} empty={!(charts.upcomingOverview?.length)}>
+          <AnalyticsDonutChart data={charts.upcomingOverview || []} />
+        </ChartCard>
+        <ChartCard title="Visit History by Department" subtitle="Departments you have visited" loading={loadingCharts} empty={!(charts.visitHistory?.length)}>
+          <AnalyticsBarChart data={charts.visitHistory || []} xKey="name" bars={[{ key: 'visits', label: 'Visits', color: '#0F766E' }]} />
+        </ChartCard>
+        <ChartCard title="Personal Billing Summary" subtitle="Invoice totals by payment status ($)" loading={loadingCharts} empty={!(charts.billingSummary?.length)}>
+          <AnalyticsBarChart data={charts.billingSummary || []} xKey="name" bars={[{ key: 'amount', label: 'Amount ($)', color: '#10B981' }]} />
+        </ChartCard>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
@@ -627,125 +668,6 @@ export function PatientProfilePage() {
 }
 
 export function PatientFeedbackTicketsPage({ mode }: { mode: 'feedback' | 'tickets' }) {
-  const dispatch = useDispatch();
-  const qc = useQueryClient();
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState('');
-  const [subject, setSubject] = useState('');
-  const [category, setCategory] = useState('General');
-  const [activeTicket, setActiveTicket] = useState<any>(null);
-  const [replyText, setReplyText] = useState('');
-
-  const { data: items = [], isLoading } = useQuery({
-    queryKey: [mode],
-    queryFn: async () => (await api.get(`/${mode}`)).data.data || [],
-  });
-
-  const openTicket = async (id: string) => {
-    try {
-      const res = await api.get(`/tickets/${id}`);
-      setActiveTicket(res.data.data);
-    } catch (err: any) {
-      dispatch(addToast({ message: err.response?.data?.message || 'Failed to load ticket', type: 'error' }));
-    }
-  };
-
-  const sendReply = async () => {
-    if (!replyText.trim() || !activeTicket) return;
-    try {
-      await api.post(`/tickets/${activeTicket._id}/reply`, { message: replyText });
-      setReplyText('');
-      openTicket(activeTicket._id);
-    } catch (err: any) {
-      dispatch(addToast({ message: err.response?.data?.message || 'Failed to send reply', type: 'error' }));
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (mode === 'feedback') {
-      await api.post('/feedback', { rating, comment });
-      setComment('');
-      dispatch(addToast({ message: 'Feedback submitted!', type: 'success' }));
-    } else {
-      await api.post('/tickets', { subject, category, message: comment });
-      setSubject('');
-      setComment('');
-      dispatch(addToast({ message: 'Support ticket created!', type: 'success' }));
-    }
-    qc.invalidateQueries({ queryKey: [mode] });
-  };
-
-  return (
-    <div className="max-w-3xl space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">{mode === 'feedback' ? 'Patient Feedback' : 'Support Tickets'}</h1>
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
-        {mode === 'feedback' ? (
-          <select value={rating} onChange={(e) => setRating(Number(e.target.value))} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-            {[5, 4, 3, 2, 1].map((r) => <option key={r} value={r}>{r} Stars</option>)}
-          </select>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Ticket Subject" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-              {['Appointment', 'Billing', 'Account', 'General'].map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </div>
-        )}
-        <textarea required rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={mode === 'feedback' ? 'Share your experience...' : 'Describe your request...'} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-        <button type="submit" className="px-5 py-2 bg-[#0F766E] text-white text-sm font-semibold rounded-lg">Submit</button>
-      </form>
-
-      {isLoading ? <SkeletonLoader /> : (
-        <div className="space-y-3">
-          {items.map((it: any) => (
-            <div key={it._id} className="bg-white rounded-xl border border-slate-200 p-4 flex justify-between items-center gap-4">
-              <div>
-                <p className="font-semibold text-sm text-slate-900">{mode === 'feedback' ? `Rating: ${it.rating}/5` : `${it.ticketRef} — ${it.subject}`}</p>
-                <p className="text-xs text-slate-600 mt-1">{it.comment || it.category}</p>
-              </div>
-              <div className="flex items-center gap-3 shrink-0">
-                <StatusBadge status={it.status} />
-                {mode === 'tickets' && (
-                  <button
-                    type="button"
-                    onClick={() => openTicket(it._id)}
-                    className="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  >
-                    View Details
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <ConfirmDialog
-        open={Boolean(activeTicket)}
-        title={`${activeTicket?.ticketRef || ''} — ${activeTicket?.subject || ''}`}
-        message={`Status: ${activeTicket?.status || ''}`}
-        confirmLabel="Send Reply"
-        onConfirm={sendReply}
-        onCancel={() => { setActiveTicket(null); setReplyText(''); }}
-      >
-        {activeTicket && (
-          <div className="space-y-3">
-            <div className="max-h-40 overflow-y-auto space-y-1.5 text-xs">
-              {(activeTicket.messages || []).length === 0 ? (
-                <p className="text-slate-500">No messages yet.</p>
-              ) : (
-                activeTicket.messages.map((m: any) => (
-                  <div key={m._id} className="p-2 rounded bg-slate-50 border border-slate-200">
-                    <strong>{m.sender?.name || 'User'}:</strong> {m.message}
-                  </div>
-                ))
-              )}
-            </div>
-            <textarea rows={2} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Write a reply..." className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-          </div>
-        )}
-      </ConfirmDialog>
-    </div>
-  );
+  if (mode === 'tickets') return <SupportTicketsPage />;
+  return <PatientFeedbackPage />;
 }

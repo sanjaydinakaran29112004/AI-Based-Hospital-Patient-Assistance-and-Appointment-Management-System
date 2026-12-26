@@ -56,6 +56,7 @@ const ROLE_MENUS: Record<UserRole, { to: string; label: string; icon: any }[]> =
     { to: '/doctor/queue', label: 'Patient Queue', icon: Users },
     { to: '/doctor/availability', label: 'Weekly Schedule', icon: CalendarPlus },
     { to: '/doctor/profile', label: 'My Profile', icon: User },
+    { to: '/doctor/tickets', label: 'Support Tickets', icon: Ticket },
     { to: '/doctor/notifications', label: 'Notifications', icon: Bell },
   ],
   receptionist: [
@@ -64,6 +65,7 @@ const ROLE_MENUS: Record<UserRole, { to: string; label: string; icon: any }[]> =
     { to: '/reception/book', label: 'Book Appointment', icon: CalendarPlus },
     { to: '/reception/checkin', label: 'Check-In & Queue', icon: Clock },
     { to: '/reception/billing', label: 'Billing & Invoices', icon: CreditCard },
+    { to: '/reception/tickets', label: 'Support Tickets', icon: Ticket },
     { to: '/reception/notifications', label: 'Notifications', icon: Bell },
   ],
   patient: [
@@ -110,6 +112,30 @@ export default function DashboardLayout() {
       socket.off('notification:new');
     };
   }, [dispatch, user]);
+
+  useEffect(() => {
+    const socket = getSocket();
+    if (user?.role === 'super_admin') {
+      if (selectedBranchId) {
+        socket.emit('join:branch', selectedBranchId);
+      }
+      return () => {
+        if (selectedBranchId) {
+          socket.emit('leave:branch', selectedBranchId);
+        }
+      };
+    }
+  }, [selectedBranchId, user?.role]);
+
+  const handleBranchChange = (newBranchId: string) => {
+    dispatch(setSelectedBranch(newBranchId));
+    queryClient.invalidateQueries();
+  };
+
+  const staffBranchName =
+    branches.find((b) => b._id === (user?.assignedBranch || user?.branch?._id))?.name ||
+    user?.branch?.name ||
+    '';
 
   const menu = user ? ROLE_MENUS[user.role] || [] : [];
 
@@ -202,18 +228,24 @@ export default function DashboardLayout() {
           </div>
 
           <div className="flex items-center gap-3">
-            {user?.role === 'super_admin' && (
+            {user?.role === 'super_admin' ? (
               <select
+                aria-label="Select Hospital Branch"
                 value={selectedBranchId}
-                onChange={(e) => dispatch(setSelectedBranch(e.target.value))}
-                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-700"
+                onChange={(e) => handleBranchChange(e.target.value)}
+                className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white text-slate-700"
               >
                 <option value="">All Branches</option>
                 {branches.map((b) => (
                   <option key={b._id} value={b._id}>{b.name}</option>
                 ))}
               </select>
-            )}
+            ) : staffBranchName ? (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                <Building2 className="w-3.5 h-3.5 text-[#0F766E]" />
+                {staffBranchName}
+              </span>
+            ) : null}
             <Link
               to={`/${user?.role === 'super_admin' ? 'admin/notifications' : user?.role === 'hospital_admin' ? 'hospital-admin/notifications' : user?.role === 'receptionist' ? 'reception/notifications' : `${user?.role}/notifications`}`}
               className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100"

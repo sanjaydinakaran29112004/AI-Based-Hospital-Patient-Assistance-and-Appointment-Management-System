@@ -1,27 +1,67 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { CalendarCheck, Users, Clock, CreditCard, ChevronDown, Search, X, Check } from 'lucide-react';
 import api from '../../services/api';
 import { getSocket } from '../../services/socket';
-import { addToast } from '../../store/store';
+import { RootState, addToast } from '../../store/store';
 import { MetricCard, SkeletonLoader, StatusBadge, ConfirmDialog } from '../../components/UI';
+import {
+  DateRangeKey,
+  DateRangeFilter,
+  ChartCard,
+  AnalyticsBarChart,
+  AnalyticsLineChart,
+  AnalyticsAreaChart,
+  AnalyticsDonutChart,
+} from '../../components/DashboardCharts';
 
 export function ReceptionDashboard() {
+  const [range, setRange] = useState<DateRangeKey>('30d');
   const { data, isLoading } = useQuery({
     queryKey: ['reception-dashboard'],
     queryFn: async () => (await api.get('/dashboard/stats')).data,
   });
+  const { data: analyticsData, isLoading: loadingCharts } = useQuery({
+    queryKey: ['reception-analytics', range],
+    queryFn: async () => (await api.get('/dashboard/analytics', { params: { range } })).data,
+  });
   if (isLoading) return <SkeletonLoader rows={5} />;
   const stats = data?.stats || {};
+  const charts = analyticsData?.charts || {};
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Reception Workspace</h1>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold text-slate-900">Reception Workspace</h1>
+        <DateRangeFilter value={range} onChange={setRange} />
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard label="Today's Appointments" value={stats.todayAppointments ?? 0} icon={CalendarCheck} />
         <MetricCard label="Pending Check-In" value={stats.confirmedAppointments ?? 0} icon={Users} accent="text-[#0284C7] bg-sky-50" />
         <MetricCard label="Waiting in Queue" value={stats.waitingPatients ?? 0} icon={Clock} accent="text-purple-700 bg-purple-50" />
         <MetricCard label="Branch Revenue (Sim)" value={`$${stats.operationalRevenue ?? 0}`} icon={CreditCard} accent="text-emerald-700 bg-emerald-50" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <ChartCard title="Daily Patient Registrations" subtitle="New branch registrations over time" loading={loadingCharts} empty={!(charts.dailyRegistrations?.length)}>
+          <AnalyticsLineChart data={charts.dailyRegistrations || []} xKey="period" lines={[{ key: 'registrations', label: 'Registrations' }]} />
+        </ChartCard>
+        <ChartCard title="Appointment Booking Trends" subtitle="Online vs Walk-In bookings" loading={loadingCharts} empty={!(charts.bookingTrends?.length)}>
+          <AnalyticsAreaChart
+            data={charts.bookingTrends || []}
+            xKey="period"
+            areas={[
+              { key: 'online', label: 'Online', color: '#0284C7' },
+              { key: 'walkIn', label: 'Walk-In', color: '#0F766E' },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard title="Waiting vs Completed Appointments" subtitle="Branch appointment progress" loading={loadingCharts} empty={!(charts.waitingVsCompleted?.length)}>
+          <AnalyticsDonutChart data={charts.waitingVsCompleted || []} />
+        </ChartCard>
+        <ChartCard title="Queue Token Statistics" subtitle="Branch queue breakdown by status" loading={loadingCharts} empty={!(charts.queueStats?.length)}>
+          <AnalyticsBarChart data={charts.queueStats || []} xKey="name" bars={[{ key: 'value', label: 'Tokens', color: '#6366F1' }]} />
+        </ChartCard>
       </div>
     </div>
   );
@@ -80,6 +120,9 @@ export function WalkInRegistrationPage() {
 
 export function ReceptionBookPage() {
   const dispatch = useDispatch();
+  const user = useSelector((s: RootState) => s.auth.user);
+  const selectedBranchId = useSelector((s: RootState) => s.auth.selectedBranchId);
+  const doctorBranchFilter = user?.role === 'super_admin' ? selectedBranchId : (user?.assignedBranch || user?.branch?._id || '');
   const [patientSearch, setPatientSearch] = useState('');
   const [patientDropdownOpen, setPatientDropdownOpen] = useState(false);
   const [patientId, setPatientId] = useState('');
@@ -94,8 +137,8 @@ export function ReceptionBookPage() {
     queryFn: async () => (await api.get('/patients', { params: { limit: 200 } })).data.data || [],
   });
   const { data: doctors = [] } = useQuery({
-    queryKey: ['rec-doctors'],
-    queryFn: async () => (await api.get('/doctors')).data.data || [],
+    queryKey: ['rec-doctors', doctorBranchFilter],
+    queryFn: async () => (await api.get('/doctors', { params: doctorBranchFilter ? { branch: doctorBranchFilter } : {} })).data.data || [],
   });
   const { data: slotData, isFetching: loadingSlots } = useQuery({
     queryKey: ['rec-slots', doctorId, date],
@@ -291,14 +334,17 @@ export function ReceptionBookPage() {
 export function CheckInQueuePage() {
   const dispatch = useDispatch();
   const qc = useQueryClient();
+  const user = useSelector((s: RootState) => s.auth.user);
+  const selectedBranchId = useSelector((s: RootState) => s.auth.selectedBranchId);
+  const branchParam = user?.role === 'super_admin' ? selectedBranchId : '';
   const [viewToken, setViewToken] = useState<any>(null);
   const { data: appointments = [], isLoading } = useQuery({
-    queryKey: ['rec-appointments'],
-    queryFn: async () => (await api.get('/appointments')).data.data || [],
+    queryKey: ['rec-appointments', branchParam],
+    queryFn: async () => (await api.get('/appointments', { params: branchParam ? { branch: branchParam } : {} })).data.data || [],
   });
   const { data: tokens = [] } = useQuery({
-    queryKey: ['rec-queue'],
-    queryFn: async () => (await api.get('/queue')).data.data || [],
+    queryKey: ['rec-queue', branchParam],
+    queryFn: async () => (await api.get('/queue', { params: branchParam ? { branch: branchParam } : {} })).data.data || [],
   });
 
   useEffect(() => {
@@ -417,13 +463,16 @@ export function CheckInQueuePage() {
 export function ReceptionBillingPage() {
   const dispatch = useDispatch();
   const qc = useQueryClient();
+  const user = useSelector((s: RootState) => s.auth.user);
+  const selectedBranchId = useSelector((s: RootState) => s.auth.selectedBranchId);
+  const branchParam = user?.role === 'super_admin' ? selectedBranchId : '';
   const [payTarget, setPayTarget] = useState<any>(null);
   const [payMethod, setPayMethod] = useState('Cash');
   const [receipt, setReceipt] = useState<any>(null);
 
   const { data: invoices = [], isLoading } = useQuery({
-    queryKey: ['rec-invoices'],
-    queryFn: async () => (await api.get('/billing/invoices')).data.data || [],
+    queryKey: ['rec-invoices', branchParam],
+    queryFn: async () => (await api.get('/billing/invoices', { params: branchParam ? { branch: branchParam } : {} })).data.data || [],
   });
 
   const recordPayment = async () => {

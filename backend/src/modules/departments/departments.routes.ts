@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { Department } from '../../database/models/org.models';
 import { AppError } from '../../common/AppError';
 import { asyncHandler } from '../../common/asyncHandler';
-import { protect, requirePermission } from '../../middleware/auth.middleware';
+import { protect, requirePermission, getBranchScope, AuthRequest } from '../../middleware/auth.middleware';
 import { validateBody } from '../../middleware/validate.middleware';
 
 const router = Router();
@@ -44,8 +44,12 @@ router.post(
   protect,
   requirePermission('department:manage'),
   validateBody(deptCreateSchema),
-  asyncHandler(async (req, res) => {
-    const department = await Department.create(req.body);
+  asyncHandler(async (req: AuthRequest, res) => {
+    const payload = { ...req.body };
+    if (req.user!.role === 'hospital_admin') {
+      payload.branches = [getBranchScope(req.user)];
+    }
+    const department = await Department.create(payload);
     res.status(201).json({ success: true, message: 'Department created successfully', data: department });
   })
 );
@@ -55,9 +59,18 @@ router.put(
   protect,
   requirePermission('department:manage'),
   validateBody(deptUpdateSchema),
-  asyncHandler(async (req, res, next) => {
-    const department = await Department.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
-    if (!department) return next(new AppError('Department not found.', 404));
+  asyncHandler(async (req: AuthRequest, res, next) => {
+    const existing = await Department.findById(req.params.id);
+    if (!existing) return next(new AppError('Department not found.', 404));
+    const payload = { ...req.body };
+    if (req.user!.role === 'hospital_admin') {
+      const branchScope = getBranchScope(req.user);
+      if (existing.branches.length > 0 && !existing.branches.some((b: any) => b.toString() === branchScope)) {
+        return next(new AppError('Forbidden: department does not belong to your branch.', 403));
+      }
+      delete payload.branches;
+    }
+    const department = await Department.findByIdAndUpdate(req.params.id, payload, { new: true, runValidators: true });
     res.status(200).json({ success: true, message: 'Department updated successfully', data: department });
   })
 );

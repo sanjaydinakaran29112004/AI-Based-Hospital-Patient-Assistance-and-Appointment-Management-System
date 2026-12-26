@@ -1,35 +1,54 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
-import { Users, Stethoscope, Building2, CalendarCheck, CreditCard, X, AlertTriangle, Bot } from 'lucide-react';
+import { Users, Stethoscope, Building2, CalendarCheck, CreditCard, X, AlertTriangle, Bot, ArrowLeft, Plus, ShieldCheck } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import api from '../../services/api';
 import { RootState, addToast } from '../../store/store';
 import { MetricCard, SkeletonLoader, StatusBadge, ConfirmDialog } from '../../components/UI';
+import {
+  DateRangeKey,
+  DateRangeFilter,
+  ChartCard,
+  AnalyticsBarChart,
+  AnalyticsLineChart,
+  AnalyticsAreaChart,
+  AnalyticsDonutChart,
+} from '../../components/DashboardCharts';
+import { AdminSupportTicketsPage } from '../shared/SupportTicketsPage';
+import { AdminFeedbackPage } from '../shared/FeedbackManagementPage';
 
 export function AdminDashboard() {
   const user = useSelector((s: RootState) => s.auth.user);
   const branchId = useSelector((s: RootState) => s.auth.selectedBranchId);
+  const [range, setRange] = useState<DateRangeKey>('30d');
+  const isHospitalAdmin = user?.role === 'hospital_admin';
+
   const { data, isLoading } = useQuery({
     queryKey: ['admin-dashboard', branchId],
     queryFn: async () => (await api.get('/dashboard/stats', { params: branchId ? { branch: branchId } : {} })).data,
   });
 
+  const { data: analyticsData, isLoading: loadingCharts } = useQuery({
+    queryKey: ['admin-analytics', branchId, range],
+    queryFn: async () =>
+      (await api.get('/dashboard/analytics', { params: { range, ...(branchId && { branch: branchId }) } })).data,
+  });
+
   if (isLoading) return <SkeletonLoader rows={6} />;
   const stats = data?.stats || {};
-  const chartData = [
-    { name: 'Pending', count: stats.pendingAppointments ?? 0 },
-    { name: 'Confirmed', count: stats.confirmedAppointments ?? 0 },
-    { name: 'Waiting', count: stats.waitingPatients ?? 0 },
-    { name: 'Completed', count: stats.completedAppointments ?? 0 },
-    { name: 'Cancelled', count: stats.cancelledAppointments ?? 0 },
-  ];
+  const charts = analyticsData?.charts || {};
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">
-        {user?.role === 'hospital_admin' ? 'Hospital Admin Dashboard' : 'Super Admin Dashboard'}
-      </h1>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold text-slate-900">
+          {isHospitalAdmin ? 'Hospital Admin Dashboard' : 'Super Admin Dashboard'}
+        </h1>
+        <DateRangeFilter value={range} onChange={setRange} />
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <MetricCard label="Patients" value={stats.totalPatients ?? 0} icon={Users} />
         <MetricCard label="Active Doctors" value={stats.activeDoctors ?? 0} icon={Stethoscope} accent="text-[#0284C7] bg-sky-50" />
@@ -38,60 +57,139 @@ export function AdminDashboard() {
         <MetricCard label="Revenue (Sim)" value={`$${stats.operationalRevenue ?? 0}`} icon={CreditCard} accent="text-emerald-700 bg-emerald-50" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-xl border border-slate-200 p-6">
-          <h2 className="font-semibold text-slate-900 mb-4">Appointment Status Distribution</h2>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Bar dataKey="count" fill="#0F766E" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+      {isHospitalAdmin ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <ChartCard title="Daily Patient Registrations" subtitle="New patients registered in your branch" loading={loadingCharts} empty={!(charts.dailyRegistrations?.length)}>
+            <AnalyticsLineChart data={charts.dailyRegistrations || []} xKey="period" lines={[{ key: 'registrations', label: 'Registrations' }]} />
+          </ChartCard>
+          <ChartCard title="Department-Wise Distribution" subtitle="Appointments by clinical department" loading={loadingCharts} empty={!(charts.departmentDistribution?.length)}>
+            <AnalyticsBarChart data={charts.departmentDistribution || []} xKey="name" bars={[{ key: 'appointments', label: 'Appointments', color: '#0284C7' }]} />
+          </ChartCard>
+          <ChartCard title="Appointment Status" subtitle="Breakdown across workflow states" loading={loadingCharts} empty={!(charts.statusDistribution?.length)}>
+            <AnalyticsDonutChart data={charts.statusDistribution || []} />
+          </ChartCard>
+          <ChartCard title="Branch Revenue Trends (Sim)" subtitle="Paid invoice revenue over time" loading={loadingCharts} empty={!(charts.revenueTrends?.length)}>
+            <AnalyticsAreaChart data={charts.revenueTrends || []} xKey="period" areas={[{ key: 'revenue', label: 'Revenue ($)', color: '#10B981' }]} />
+          </ChartCard>
+          <ChartCard title="Doctor Availability Statistics" subtitle="Active doctors available vs unavailable" loading={loadingCharts} empty={!(charts.doctorAvailability?.length)}>
+            <AnalyticsDonutChart data={charts.doctorAvailability || []} />
+          </ChartCard>
         </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <ChartCard title="Branch-Wise Patient Comparison" subtitle="Registered patients & visits by branch" loading={loadingCharts} empty={!(charts.branchPatientComparison?.length)}>
+            <AnalyticsBarChart
+              data={charts.branchPatientComparison || []}
+              xKey="name"
+              bars={[
+                { key: 'patients', label: 'Patients', color: '#0F766E' },
+                { key: 'appointments', label: 'Appointments', color: '#0284C7' },
+              ]}
+            />
+          </ChartCard>
+          <ChartCard title="Appointment Trends" subtitle="Scheduled vs completed appointments" loading={loadingCharts} empty={!(charts.appointmentTrends?.length)}>
+            <AnalyticsLineChart
+              data={charts.appointmentTrends || []}
+              xKey="period"
+              lines={[
+                { key: 'appointments', label: 'Total', color: '#0284C7' },
+                { key: 'completed', label: 'Completed', color: '#10B981' },
+              ]}
+            />
+          </ChartCard>
+          <ChartCard title="Overall Revenue Analytics (Sim)" subtitle="Paid invoices across selected scope" loading={loadingCharts} empty={!(charts.revenueAnalytics?.length)}>
+            <AnalyticsAreaChart data={charts.revenueAnalytics || []} xKey="period" areas={[{ key: 'revenue', label: 'Revenue ($)', color: '#0F766E' }]} />
+          </ChartCard>
+          <ChartCard title="Appointment Status Distribution" subtitle="Status share across appointments" loading={loadingCharts} empty={!(charts.statusDistribution?.length)}>
+            <AnalyticsDonutChart data={charts.statusDistribution || []} />
+          </ChartCard>
+          <ChartCard title="Doctor & Staff Distribution" subtitle="Active doctors and receptionists by branch" loading={loadingCharts} empty={!(charts.staffDistribution?.length)}>
+            <AnalyticsBarChart
+              data={charts.staffDistribution || []}
+              xKey="name"
+              bars={[
+                { key: 'doctors', label: 'Doctors', color: '#0F766E' },
+                { key: 'receptionists', label: 'Receptionists', color: '#F59E0B' },
+              ]}
+            />
+          </ChartCard>
+        </div>
+      )}
 
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 font-semibold text-slate-900">Recent Appointments</div>
-          <div className="divide-y divide-slate-100">
-            {(data?.recentAppointments || []).map((a: any) => (
-              <div key={a._id} className="px-6 py-3 flex items-center justify-between text-sm">
-                <div>
-                  <p className="font-medium">{a.patient?.user?.name} → Dr. {a.doctor?.user?.name}</p>
-                  <p className="text-xs text-slate-500">{a.branch?.name} • {a.appointmentDate} {a.timeSlot}</p>
-                </div>
-                <StatusBadge status={a.status} />
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 font-semibold text-slate-900">Recent Appointments</div>
+        <div className="divide-y divide-slate-100">
+          {(data?.recentAppointments || []).map((a: any) => (
+            <div key={a._id} className="px-6 py-3 flex items-center justify-between text-sm">
+              <div>
+                <p className="font-medium">{a.patient?.user?.name} → Dr. {a.doctor?.user?.name}</p>
+                <p className="text-xs text-slate-500">{a.branch?.name} • {a.appointmentDate} {a.timeSlot}</p>
               </div>
-            ))}
-          </div>
+              <StatusBadge status={a.status} />
+            </div>
+          ))}
         </div>
       </div>
+
+      {Array.isArray(data?.branchComparison) && data.branchComparison.length > 0 && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+          <div className="px-6 py-4 border-b border-slate-200 font-semibold text-slate-900">
+            Branch-Wise Operational Comparison (All Branches)
+          </div>
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+              <tr>
+                <th className="px-5 py-3">Code</th>
+                <th className="px-5 py-3">Branch</th>
+                <th className="px-5 py-3">Patients</th>
+                <th className="px-5 py-3">Active Doctors</th>
+                <th className="px-5 py-3">Appointments</th>
+                <th className="px-5 py-3">Revenue (Sim)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.branchComparison.map((b: any) => (
+                <tr key={b.branchId}>
+                  <td className="px-5 py-3 font-bold text-[#0F766E]">{b.code}</td>
+                  <td className="px-5 py-3 font-medium">{b.name}</td>
+                  <td className="px-5 py-3">{b.patients}</td>
+                  <td className="px-5 py-3">{b.activeDoctors}</td>
+                  <td className="px-5 py-3">{b.appointments}</td>
+                  <td className="px-5 py-3 font-semibold">${b.revenue}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
 
 export function AdminBranchesPage() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const qc = useQueryClient();
-  const [form, setForm] = useState({ name: '', code: '', address: '', city: 'Metro City', phone: '', email: '' });
+  const selectedBranchId = useSelector((s: RootState) => s.auth.selectedBranchId);
   const [editTarget, setEditTarget] = useState<any>(null);
+  const [detailsTarget, setDetailsTarget] = useState<any>(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+
   const { data: branches = [], isLoading } = useQuery({
     queryKey: ['admin-branches'],
     queryFn: async () => (await api.get('/branches', { params: { includeInactive: 'true' } })).data.data || [],
   });
+  const visibleBranches = selectedBranchId ? branches.filter((b: any) => b._id === selectedBranchId) : branches;
 
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const openDetails = async (id: string) => {
+    setLoadingDetails(true);
     try {
-      await api.post('/branches', form);
-      dispatch(addToast({ message: 'Branch created', type: 'success' }));
-      setForm({ name: '', code: '', address: '', city: 'Metro City', phone: '', email: '' });
-      qc.invalidateQueries({ queryKey: ['admin-branches'] });
+      const res = await api.get(`/branches/${id}/details`);
+      setDetailsTarget(res.data.data);
     } catch (err: any) {
-      dispatch(addToast({ message: err.response?.data?.message || 'Failed to create branch', type: 'error' }));
+      dispatch(addToast({ message: err.response?.data?.message || 'Failed to load branch details', type: 'error' }));
+    } finally {
+      setLoadingDetails(false);
     }
   };
 
@@ -101,12 +199,16 @@ export function AdminBranchesPage() {
         name: editTarget.name,
         address: editTarget.address,
         city: editTarget.city,
+        state: editTarget.state || '',
+        pinCode: editTarget.pinCode || '',
         phone: editTarget.phone,
         email: editTarget.email || '',
+        operatingHours: editTarget.operatingHours || '',
       });
       dispatch(addToast({ message: 'Branch updated', type: 'success' }));
       setEditTarget(null);
       qc.invalidateQueries({ queryKey: ['admin-branches'] });
+      qc.invalidateQueries({ queryKey: ['branches'] });
     } catch (err: any) {
       dispatch(addToast({ message: err.response?.data?.message || 'Update failed', type: 'error' }));
     }
@@ -117,6 +219,7 @@ export function AdminBranchesPage() {
       await api.patch(`/branches/${id}/toggle-status`);
       dispatch(addToast({ message: 'Branch status updated', type: 'success' }));
       qc.invalidateQueries({ queryKey: ['admin-branches'] });
+      qc.invalidateQueries({ queryKey: ['branches'] });
     } catch (err: any) {
       dispatch(addToast({ message: err.response?.data?.message || 'Failed to toggle status', type: 'error' }));
     }
@@ -124,31 +227,59 @@ export function AdminBranchesPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Hospital Branch Management</h1>
-      <form onSubmit={create} className="bg-white rounded-xl border border-slate-200 p-5 grid grid-cols-1 sm:grid-cols-6 gap-3">
-        <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Branch Name" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-        <input required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="Code" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-        <input required value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Address" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-        <input required value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="City" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-        <input required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Phone" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-        <button type="submit" className="px-4 py-2 bg-[#0F766E] text-white text-sm font-semibold rounded-lg">Add Branch</button>
-      </form>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Hospital Branch Management</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Manage hospital campuses, operating hours, and branch administrators.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/admin/branches/new')}
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold rounded-lg shadow-sm"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Create New Branch</span>
+        </button>
+      </div>
+
       {isLoading ? <SkeletonLoader /> : (
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 text-xs uppercase text-slate-600">
-              <tr><th className="px-5 py-3">Code</th><th className="px-5 py-3">Name</th><th className="px-5 py-3">Address</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Actions</th></tr>
+              <tr><th className="px-5 py-3">Code</th><th className="px-5 py-3">Name</th><th className="px-5 py-3">Location</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Actions</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {branches.map((b: any) => (
+              {visibleBranches.map((b: any) => (
                 <tr key={b._id}>
                   <td className="px-5 py-3 font-bold text-[#0F766E]">{b.code}</td>
                   <td className="px-5 py-3 font-medium">{b.name}</td>
-                  <td className="px-5 py-3">{b.address}, {b.city}</td>
+                  <td className="px-5 py-3">{b.address}, {b.city}{b.state ? `, ${b.state}` : ''}</td>
                   <td className="px-5 py-3"><StatusBadge status={b.isActive ? 'Active' : 'Inactive'} /></td>
-                  <td className="px-5 py-3 text-right space-x-3">
-                    <button onClick={() => setEditTarget({ ...b })} className="text-xs font-semibold text-[#0284C7] hover:underline">Edit</button>
-                    <button onClick={() => toggleStatus(b._id)} className="text-xs font-semibold text-slate-600 hover:underline">
+                  <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
+                    <button
+                      type="button"
+                      disabled={loadingDetails}
+                      onClick={() => openDetails(b._id)}
+                      className="px-2.5 py-1 text-xs font-semibold border border-slate-300 text-slate-700 rounded hover:bg-slate-50"
+                    >
+                      View Details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditTarget({ ...b })}
+                      className="px-2.5 py-1 text-xs font-semibold border border-sky-200 text-[#0284C7] rounded hover:bg-sky-50"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleStatus(b._id)}
+                      className={`px-2.5 py-1 text-xs font-semibold border rounded ${
+                        b.isActive
+                          ? 'border-red-200 text-red-700 hover:bg-red-50'
+                          : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                      }`}
+                    >
                       {b.isActive ? 'Deactivate' : 'Activate'}
                     </button>
                   </td>
@@ -158,6 +289,45 @@ export function AdminBranchesPage() {
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(detailsTarget)}
+        title={`Branch Details — ${detailsTarget?.branch?.code || ''}`}
+        message="Hospital location & assigned administrator"
+        confirmLabel="Close"
+        onConfirm={() => setDetailsTarget(null)}
+        onCancel={() => setDetailsTarget(null)}
+      >
+        {detailsTarget && (
+          <div className="space-y-3 text-xs text-slate-700">
+            <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-200 space-y-1.5">
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Branch Name:</span><strong>{detailsTarget.branch?.name}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Email:</span><strong>{detailsTarget.branch?.email || 'N/A'}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Phone:</span><strong>{detailsTarget.branch?.phone}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Address:</span><strong className="text-right">{detailsTarget.branch?.address}, {detailsTarget.branch?.city}{detailsTarget.branch?.state ? `, ${detailsTarget.branch.state}` : ''} {detailsTarget.branch?.pinCode || ''}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-slate-500">Working Hours:</span><strong>{detailsTarget.branch?.operatingHours}</strong></div>
+              <div className="flex justify-between items-center gap-3"><span className="text-slate-500">Status:</span><StatusBadge status={detailsTarget.branch?.isActive ? 'Active' : 'Inactive'} /></div>
+            </div>
+            <div className="bg-teal-50/60 p-3.5 rounded-lg border border-teal-200 space-y-1.5">
+              <p className="font-semibold text-[#0F766E]">Assigned Hospital Administrator(s)</p>
+              {(detailsTarget.admins || []).length === 0 ? (
+                <p className="text-slate-500">No hospital administrator assigned yet.</p>
+              ) : (
+                detailsTarget.admins.map((a: any) => (
+                  <div key={a._id} className="border-t border-teal-100 pt-1.5 first:border-t-0 first:pt-0">
+                    <p className="font-semibold text-slate-900">{a.name} {a.username ? `(@${a.username})` : ''}</p>
+                    <p className="text-slate-600">{a.email} {a.phone ? `• ${a.phone}` : ''}</p>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <p className="font-semibold text-slate-800 mb-1">Assigned Departments ({detailsTarget.departments?.length || 0})</p>
+              <p className="text-slate-600">{(detailsTarget.departments || []).map((d: any) => d.name).join(', ') || 'None'}</p>
+            </div>
+          </div>
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={Boolean(editTarget)}
@@ -170,9 +340,15 @@ export function AdminBranchesPage() {
         {editTarget && (
           <div className="space-y-2.5">
             <input value={editTarget.name} onChange={(e) => setEditTarget({ ...editTarget, name: e.target.value })} placeholder="Name" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            <input value={editTarget.email || ''} onChange={(e) => setEditTarget({ ...editTarget, email: e.target.value })} placeholder="Email" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
             <input value={editTarget.address} onChange={(e) => setEditTarget({ ...editTarget, address: e.target.value })} placeholder="Address" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-            <input value={editTarget.city} onChange={(e) => setEditTarget({ ...editTarget, city: e.target.value })} placeholder="City" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            <div className="grid grid-cols-3 gap-2">
+              <input value={editTarget.city} onChange={(e) => setEditTarget({ ...editTarget, city: e.target.value })} placeholder="City" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              <input value={editTarget.state || ''} onChange={(e) => setEditTarget({ ...editTarget, state: e.target.value })} placeholder="State" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              <input value={editTarget.pinCode || ''} onChange={(e) => setEditTarget({ ...editTarget, pinCode: e.target.value })} placeholder="PIN Code" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
             <input value={editTarget.phone} onChange={(e) => setEditTarget({ ...editTarget, phone: e.target.value })} placeholder="Phone" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            <input value={editTarget.operatingHours || ''} onChange={(e) => setEditTarget({ ...editTarget, operatingHours: e.target.value })} placeholder="Working Hours" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
           </div>
         )}
       </ConfirmDialog>
@@ -180,20 +356,237 @@ export function AdminBranchesPage() {
   );
 }
 
+export function CreateBranchAdminPage() {
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [submitting, setSubmitting] = useState(false);
+  const [form, setForm] = useState({
+    name: '',
+    code: '',
+    email: '',
+    phone: '',
+    address: '',
+    city: '',
+    state: '',
+    pinCode: '',
+    isActive: true,
+    operatingHours: 'Mon-Sat 08:00-20:00, Sun 09:00-14:00',
+    departmentIds: [] as string[],
+    adminName: '',
+    adminEmail: '',
+    adminPhone: '',
+    adminUsername: '',
+    adminPassword: '',
+    adminConfirmPassword: '',
+  });
+
+  const { data: departments = [] } = useQuery({
+    queryKey: ['departments'],
+    queryFn: async () => (await api.get('/departments')).data.data || [],
+  });
+
+  const toggleDept = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      departmentIds: prev.departmentIds.includes(id)
+        ? prev.departmentIds.filter((d) => d !== id)
+        : [...prev.departmentIds, id],
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (form.adminPassword !== form.adminConfirmPassword) {
+      return dispatch(addToast({ message: 'Password and Confirm Password must match.', type: 'error' }));
+    }
+    setSubmitting(true);
+    try {
+      await api.post('/branches/with-admin', form);
+      dispatch(addToast({ message: `Created branch '${form.name}' and Hospital Admin '${form.adminName}'`, type: 'success' }));
+      qc.invalidateQueries({ queryKey: ['admin-branches'] });
+      qc.invalidateQueries({ queryKey: ['branches'] });
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      qc.invalidateQueries({ queryKey: ['departments'] });
+      navigate('/admin/branches');
+    } catch (err: any) {
+      dispatch(addToast({ message: err.response?.data?.message || 'Failed to create branch and administrator', type: 'error' }));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="max-w-4xl space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Create New Branch</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Register a new hospital location and assign its administrator.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/admin/branches')}
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold border border-slate-300 text-slate-700 rounded-lg bg-white hover:bg-slate-50"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Branches</span>
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+            <Building2 className="w-5 h-5 text-[#0F766E]" />
+            <h2 className="font-semibold text-slate-900">Branch Information</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Branch Name *</label>
+              <input required minLength={2} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. MedCare South Campus" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Unique Branch Code *</label>
+              <input required minLength={2} maxLength={12} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} placeholder="e.g. STH" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Branch Email *</label>
+              <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="south@medcarehospital.org" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Contact Number *</label>
+              <input required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+1-555-0190" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Complete Address *</label>
+              <input required minLength={3} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="450 Healthcare Blvd" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:col-span-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">City *</label>
+                <input required value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Metro City" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">State *</label>
+                <input required value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} placeholder="State / Province" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">PIN Code *</label>
+                <input required value={form.pinCode} onChange={(e) => setForm({ ...form, pinCode: e.target.value })} placeholder="100001" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-[#0F766E]" />
+              <h2 className="font-semibold text-slate-900">Hospital Administrator</h2>
+            </div>
+            <span className="px-2.5 py-1 text-[11px] font-semibold rounded-full bg-teal-50 text-[#0F766E] border border-teal-200">
+              Role: HOSPITAL_ADMIN
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Admin Full Name *</label>
+              <input required minLength={2} value={form.adminName} onChange={(e) => setForm({ ...form, adminName: e.target.value })} placeholder="Dr. Anita Verma" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Admin Email *</label>
+              <input required type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} placeholder="admin.south@medcarehospital.org" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Mobile Number *</label>
+              <input required value={form.adminPhone} onChange={(e) => setForm({ ...form, adminPhone: e.target.value })} placeholder="+1-555-0191" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Username *</label>
+              <input required minLength={3} value={form.adminUsername} onChange={(e) => setForm({ ...form, adminUsername: e.target.value })} placeholder="admin.south" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Password *</label>
+              <input required type="password" minLength={6} value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="Min 6 characters" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Confirm Password *</label>
+              <input required type="password" minLength={6} value={form.adminConfirmPassword} onChange={(e) => setForm({ ...form, adminConfirmPassword: e.target.value })} placeholder="Re-enter password" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+          <h2 className="font-semibold text-slate-900 border-b border-slate-100 pb-3">Branch Settings</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Branch Status</label>
+              <select
+                value={form.isActive ? 'active' : 'inactive'}
+                onChange={(e) => setForm({ ...form, isActive: e.target.value === 'active' })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Working Hours</label>
+              <input value={form.operatingHours} onChange={(e) => setForm({ ...form, operatingHours: e.target.value })} placeholder="Mon-Sat 08:00-20:00" className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-2">Department Assignment</label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {departments.map((d: any) => (
+                <label key={d._id} className="flex items-center gap-2 text-xs text-slate-700 p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.departmentIds.includes(d._id)}
+                    onChange={() => toggleDept(d._id)}
+                  />
+                  <span className="truncate">{d.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/admin/branches')}
+            className="px-4 py-2.5 text-sm font-semibold border border-slate-300 text-slate-700 rounded-lg bg-white hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-5 py-2.5 bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 text-white text-sm font-semibold rounded-lg"
+          >
+            {submitting ? 'Creating Branch & Admin...' : 'Create Branch & Admin'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export function AdminDepartmentsPage() {
   const dispatch = useDispatch();
   const qc = useQueryClient();
+  const branchId = useSelector((s: RootState) => s.auth.selectedBranchId);
   const [form, setForm] = useState({ name: '', code: '', description: '', consultationFeeRange: '$50 - $150' });
   const [editTarget, setEditTarget] = useState<any>(null);
   const { data: depts = [], isLoading } = useQuery({
-    queryKey: ['admin-depts'],
-    queryFn: async () => (await api.get('/departments', { params: { includeInactive: 'true' } })).data.data || [],
+    queryKey: ['admin-depts', branchId],
+    queryFn: async () => (await api.get('/departments', { params: { includeInactive: 'true', ...(branchId && { branch: branchId }) } })).data.data || [],
   });
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post('/departments', form);
+      await api.post('/departments', { ...form, ...(branchId && { branches: [branchId] }) });
       dispatch(addToast({ message: 'Department created', type: 'success' }));
       setForm({ name: '', code: '', description: '', consultationFeeRange: '$50 - $150' });
       qc.invalidateQueries({ queryKey: ['admin-depts'] });
@@ -1267,16 +1660,23 @@ export function AdminAppointmentsPage() {
 export function AdminKbFaqsPage() {
   const dispatch = useDispatch();
   const qc = useQueryClient();
+  const branchId = useSelector((s: RootState) => s.auth.selectedBranchId);
   const [faqForm, setFaqForm] = useState({ question: '', answer: '', category: 'General' });
   const [kbForm, setKbForm] = useState({ title: '', content: '', category: 'Hospital Policy', sourceRef: 'MedCare Admin Policy' });
 
-  const { data: faqs = [] } = useQuery({ queryKey: ['admin-faqs'], queryFn: async () => (await api.get('/faqs')).data.data || [] });
-  const { data: kb = [] } = useQuery({ queryKey: ['admin-kb'], queryFn: async () => (await api.get('/knowledge-base')).data.data || [] });
+  const { data: faqs = [] } = useQuery({
+    queryKey: ['admin-faqs', branchId],
+    queryFn: async () => (await api.get('/faqs', { params: branchId ? { branch: branchId } : { scope: 'all' } })).data.data || [],
+  });
+  const { data: kb = [] } = useQuery({
+    queryKey: ['admin-kb', branchId],
+    queryFn: async () => (await api.get('/knowledge-base', { params: branchId ? { branch: branchId } : { scope: 'all' } })).data.data || [],
+  });
 
   const addFaq = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post('/faqs', faqForm);
+      await api.post('/faqs', { ...faqForm, ...(branchId && { branch: branchId }) });
       dispatch(addToast({ message: 'FAQ added', type: 'success' }));
       setFaqForm({ question: '', answer: '', category: 'General' });
       qc.invalidateQueries({ queryKey: ['admin-faqs'] });
@@ -1294,7 +1694,7 @@ export function AdminKbFaqsPage() {
   const addKb = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post('/knowledge-base', kbForm);
+      await api.post('/knowledge-base', { ...kbForm, ...(branchId && { branch: branchId }) });
       dispatch(addToast({ message: 'Knowledge base entry added', type: 'success' }));
       setKbForm({ title: '', content: '', category: 'Hospital Policy', sourceRef: 'MedCare Admin Policy' });
       qc.invalidateQueries({ queryKey: ['admin-kb'] });
@@ -1482,18 +1882,20 @@ export function AdminReportsPage() {
 }
 
 export function AdminAuditSettingsPage({ mode }: { mode: 'audit' | 'tickets' | 'settings' | 'feedback' }) {
+  if (mode === 'tickets') return <AdminSupportTicketsPage />;
+  if (mode === 'feedback') return <AdminFeedbackPage />;
   const dispatch = useDispatch();
   const qc = useQueryClient();
+  const branchId = useSelector((s: RootState) => s.auth.selectedBranchId);
   const [settingsForm, setSettingsForm] = useState<any>(null);
   const [activeTicket, setActiveTicket] = useState<any>(null);
   const [replyText, setReplyText] = useState('');
 
   const { data: items = [], isLoading } = useQuery({
-    queryKey: [`admin-${mode}`],
+    queryKey: [`admin-${mode}`, branchId],
     queryFn: async () => {
-      if (mode === 'audit') return (await api.get('/audit-logs')).data.data || [];
-      if (mode === 'tickets') return (await api.get('/tickets')).data.data || [];
-      if (mode === 'feedback') return (await api.get('/feedback')).data.data || [];
+      const params = branchId ? { branch: branchId } : {};
+      if (mode === 'audit') return (await api.get('/audit-logs', { params })).data.data || [];
       const s = (await api.get('/settings')).data.data;
       return [s];
     },
@@ -1586,88 +1988,20 @@ export function AdminAuditSettingsPage({ mode }: { mode: 'audit' | 'tickets' | '
     );
   }
 
-  if (mode === 'feedback') {
-    return (
-      <div className="space-y-6">
-        <h1 className="text-2xl font-bold text-slate-900">Patient Feedback Moderation</h1>
-        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3 text-sm">
-          {items.map((fb: any) => (
-            <div key={fb._id} className="p-4 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
-              <div>
-                <p className="font-semibold">{fb.patient?.user?.name || 'Patient'} — {fb.rating}/5 ★</p>
-                <p className="text-slate-600 mt-1">{fb.comment}</p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <StatusBadge status={fb.status} />
-                {fb.status !== 'Approved' && (
-                  <button onClick={() => updateFeedbackStatus(fb._id, 'Approved')} className="text-xs font-semibold text-emerald-700 hover:underline">Approve</button>
-                )}
-                {fb.status !== 'Archived' && (
-                  <button onClick={() => updateFeedbackStatus(fb._id, 'Archived')} className="text-xs font-semibold text-slate-600 hover:underline">Archive</button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900 capitalize">{mode === 'audit' ? 'System Audit Logs' : 'Support Tickets'}</h1>
+      <h1 className="text-2xl font-bold text-slate-900">System Audit Logs</h1>
       <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3 text-sm">
         {items.slice(0, 50).map((it: any, idx: number) => (
           <div key={it._id || idx} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex justify-between items-center gap-4">
             <div>
-              <span className="font-semibold">{it.action || `${it.ticketRef} — ${it.subject}`}</span>
-              <p className="text-xs text-slate-600 mt-0.5">{it.details || it.category} {it.actor?.email ? `• ${it.actor.email}` : ''}</p>
+              <span className="font-semibold">{it.action}</span>
+              <p className="text-xs text-slate-600 mt-0.5">{it.details} {it.actor?.email ? `• ${it.actor.email}` : ''}</p>
             </div>
-            {mode === 'tickets' ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <StatusBadge status={it.status} />
-                <button onClick={() => openTicket(it._id)} className="text-xs font-semibold text-[#0284C7] hover:underline">Manage</button>
-              </div>
-            ) : (
-              <span className="text-xs text-slate-500 shrink-0">{it.actorRole}</span>
-            )}
+            <span className="text-xs text-slate-500 shrink-0">{it.actorRole}</span>
           </div>
         ))}
       </div>
-
-      <ConfirmDialog
-        open={Boolean(activeTicket)}
-        title={`${activeTicket?.ticketRef || ''} — ${activeTicket?.subject || ''}`}
-        message={`Status: ${activeTicket?.status || ''}`}
-        confirmLabel="Send Reply"
-        onConfirm={sendReply}
-        onCancel={() => { setActiveTicket(null); setReplyText(''); }}
-      >
-        {activeTicket && (
-          <div className="space-y-3">
-            <div className="flex gap-2">
-              {['Open', 'In Progress', 'Resolved', 'Closed'].map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => updateTicketStatus(activeTicket._id, st)}
-                  className={`px-2.5 py-1 text-xs rounded border ${activeTicket.status === st ? 'bg-[#0F766E] text-white border-[#0F766E]' : 'bg-white border-slate-300'}`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-            <div className="max-h-36 overflow-y-auto space-y-1.5 text-xs">
-              {(activeTicket.messages || []).map((m: any) => (
-                <div key={m._id} className="p-2 rounded bg-slate-50 border border-slate-200">
-                  <strong>{m.sender?.name || 'User'}:</strong> {m.message}
-                </div>
-              ))}
-            </div>
-            <textarea rows={2} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Write a reply..." className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-          </div>
-        )}
-      </ConfirmDialog>
     </div>
   );
 }

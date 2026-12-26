@@ -39,6 +39,9 @@ export const initSocketServer = (httpServer: HttpServer) => {
     if (socket.data.userId) {
       socket.join(`user:${socket.data.userId}`);
     }
+    if (['hospital_admin', 'receptionist', 'doctor'].includes(socket.data.role) && socket.data.assignedBranch) {
+      socket.join(`branch:${socket.data.assignedBranch}`);
+    }
 
     socket.on('join:branch', (branchId: string) => {
       if (!branchId || typeof branchId !== 'string') return;
@@ -54,6 +57,13 @@ export const initSocketServer = (httpServer: HttpServer) => {
         return;
       }
       socket.emit('socket:error', { message: 'Forbidden: cannot subscribe to this branch room.' });
+    });
+
+    socket.on('leave:branch', (branchId: string) => {
+      if (!branchId || typeof branchId !== 'string') return;
+      if (socket.data.role === 'super_admin') {
+        socket.leave(`branch:${branchId}`);
+      }
     });
 
     socket.on('disconnect', () => {

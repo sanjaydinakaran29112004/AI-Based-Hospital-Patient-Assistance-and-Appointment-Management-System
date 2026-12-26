@@ -6,6 +6,8 @@ const hospitalBranchSchema = new Schema(
     code: { type: String, required: true, unique: true, uppercase: true, trim: true },
     address: { type: String, required: true, trim: true },
     city: { type: String, required: true, trim: true },
+    state: { type: String, trim: true, default: '' },
+    pinCode: { type: String, trim: true, default: '' },
     phone: { type: String, required: true, trim: true },
     email: { type: String, trim: true, default: '' },
     operatingHours: { type: String, default: 'Mon-Sat 08:00-20:00, Sun 09:00-14:00' },
