@@ -6,24 +6,63 @@ import api from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { RootState, addToast } from '../../store/store';
 import { MetricCard, SkeletonLoader, EmptyState, StatusBadge, ConfirmDialog } from '../../components/UI';
+import {
+  DateRangeKey,
+  DateRangeFilter,
+  ChartCard,
+  AnalyticsBarChart,
+  AnalyticsAreaChart,
+  AnalyticsDonutChart,
+} from '../../components/DashboardCharts';
 
 export function DoctorDashboard() {
+  const [range, setRange] = useState<DateRangeKey>('30d');
   const { data, isLoading } = useQuery({
     queryKey: ['doctor-dashboard'],
     queryFn: async () => (await api.get('/dashboard/stats')).data,
   });
+  const { data: analyticsData, isLoading: loadingCharts } = useQuery({
+    queryKey: ['doctor-analytics', range],
+    queryFn: async () => (await api.get('/dashboard/analytics', { params: { range } })).data,
+  });
   if (isLoading) return <SkeletonLoader rows={6} />;
   const stats = data?.stats || {};
   const recent = data?.recentAppointments || [];
+  const charts = analyticsData?.charts || {};
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Doctor Workspace</h1>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold text-slate-900">Doctor Workspace</h1>
+        <DateRangeFilter value={range} onChange={setRange} />
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard label="Today's Appointments" value={stats.todayAppointments ?? 0} icon={CalendarCheck} />
         <MetricCard label="Confirmed" value={stats.confirmedAppointments ?? 0} icon={Clock} accent="text-[#0284C7] bg-sky-50" />
         <MetricCard label="Waiting Queue" value={stats.waitingPatients ?? 0} icon={Users} accent="text-purple-700 bg-purple-50" />
         <MetricCard label="Completed" value={stats.completedAppointments ?? 0} icon={CheckCircle2} accent="text-emerald-700 bg-emerald-50" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <ChartCard title="Daily Consultation Statistics" subtitle="Total vs completed appointments" loading={loadingCharts} empty={!(charts.dailyConsultations?.length)}>
+          <AnalyticsBarChart
+            data={charts.dailyConsultations || []}
+            xKey="period"
+            bars={[
+              { key: 'total', label: 'Scheduled', color: '#0284C7' },
+              { key: 'completed', label: 'Completed', color: '#0F766E' },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard title="Patient Visit Trends" subtitle="Consultation volume over selected range" loading={loadingCharts} empty={!(charts.weeklyVisitTrends?.length)}>
+          <AnalyticsAreaChart data={charts.weeklyVisitTrends || []} xKey="period" areas={[{ key: 'completed', label: 'Completed Visits', color: '#10B981' }]} />
+        </ChartCard>
+        <ChartCard title="Appointment Status Distribution" subtitle="Your appointment breakdown" loading={loadingCharts} empty={!(charts.statusDistribution?.length)}>
+          <AnalyticsDonutChart data={charts.statusDistribution || []} />
+        </ChartCard>
+        <ChartCard title="Consultation Queue History" subtitle="Queue tokens by status" loading={loadingCharts} empty={!(charts.consultationHistory?.length)}>
+          <AnalyticsBarChart data={charts.consultationHistory || []} xKey="name" bars={[{ key: 'value', label: 'Queue Tokens', color: '#6366F1' }]} />
+        </ChartCard>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">

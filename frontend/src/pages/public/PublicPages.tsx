@@ -364,18 +364,50 @@ export function AiAssistantPage() {
 }
 
 export function FaqPage() {
-  const { data: faqs = [], isLoading } = useQuery({ queryKey: ['faqs'], queryFn: async () => (await api.get('/faqs')).data.data || [] });
+  const [branchId, setBranchId] = useState('');
+  const { data: branches = [] } = useQuery({
+    queryKey: ['branches'],
+    queryFn: async () => (await api.get('/branches')).data.data || [],
+  });
+  const { data: faqs = [], isLoading } = useQuery({
+    queryKey: ['faqs', branchId],
+    queryFn: async () => (await api.get('/faqs', { params: branchId ? { branch: branchId } : {} })).data.data || [],
+  });
   return (
     <div className="max-w-4xl mx-auto px-4 py-12">
-      <h1 className="text-3xl font-bold text-slate-900 mb-8">Frequently Asked Questions</h1>
-      {isLoading ? <SkeletonLoader /> : (
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <h1 className="text-3xl font-bold text-slate-900">Frequently Asked Questions</h1>
+        <select
+          aria-label="Filter FAQs by Branch"
+          value={branchId}
+          onChange={(e) => setBranchId(e.target.value)}
+          className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-700"
+        >
+          <option value="">All Campuses (Global FAQs)</option>
+          {branches.map((b: any) => (
+            <option key={b._id} value={b._id}>{b.name}</option>
+          ))}
+        </select>
+      </div>
+      {isLoading ? <SkeletonLoader /> : faqs.length === 0 ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          No published FAQs found for the selected scope.
+        </div>
+      ) : (
         <div className="space-y-4">
           {faqs.map((f: any) => (
             <div key={f._id} className="bg-white rounded-xl border border-slate-200 p-6 flex gap-3">
               <HelpCircle className="w-5 h-5 text-[#0F766E] shrink-0 mt-0.5" />
               <div>
-                <span className="text-xs font-semibold text-[#0284C7] uppercase">{f.category}</span>
-                <h3 className="font-semibold text-slate-900">{f.question}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-[#0284C7] uppercase">{f.category}</span>
+                  {f.branch?.name && (
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-teal-50 text-[#0F766E] border border-teal-200">
+                      {f.branch.name}
+                    </span>
+                  )}
+                </div>
+                <h3 className="font-semibold text-slate-900 mt-0.5">{f.question}</h3>
                 <p className="mt-1.5 text-sm text-slate-600">{f.answer}</p>
               </div>
             </div>

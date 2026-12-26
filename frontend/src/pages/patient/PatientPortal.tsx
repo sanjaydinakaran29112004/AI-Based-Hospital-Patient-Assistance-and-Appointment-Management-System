@@ -7,16 +7,30 @@ import api from '../../services/api';
 import { getSocket } from '../../services/socket';
 import { addToast } from '../../store/store';
 import { MetricCard, SkeletonLoader, EmptyState, StatusBadge, ConfirmDialog } from '../../components/UI';
+import {
+  DateRangeKey,
+  DateRangeFilter,
+  ChartCard,
+  AnalyticsBarChart,
+  AnalyticsLineChart,
+  AnalyticsDonutChart,
+} from '../../components/DashboardCharts';
 
 export function PatientDashboard() {
+  const [range, setRange] = useState<DateRangeKey>('30d');
   const { data, isLoading } = useQuery({
     queryKey: ['patient-dashboard'],
     queryFn: async () => (await api.get('/dashboard/stats')).data,
+  });
+  const { data: analyticsData, isLoading: loadingCharts } = useQuery({
+    queryKey: ['patient-analytics', range],
+    queryFn: async () => (await api.get('/dashboard/analytics', { params: { range } })).data,
   });
 
   if (isLoading) return <SkeletonLoader rows={6} />;
   const stats = data?.stats || {};
   const recent = data?.recentAppointments || [];
+  const charts = analyticsData?.charts || {};
 
   return (
     <div className="space-y-6">
@@ -25,15 +39,40 @@ export function PatientDashboard() {
           <h1 className="text-2xl font-bold text-slate-900">Patient Dashboard</h1>
           <p className="text-sm text-slate-500">Manage your appointments, live queue tokens, and invoices</p>
         </div>
-        <Link to="/patient/book-appointment" className="px-4 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold inline-flex items-center gap-2 self-start">
-          <CalendarPlus className="w-4 h-4" /> Book Appointment
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <DateRangeFilter value={range} onChange={setRange} />
+          <Link to="/patient/book-appointment" className="px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold inline-flex items-center gap-2">
+            <CalendarPlus className="w-4 h-4" /> Book Appointment
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <MetricCard label="Upcoming Appointments" value={stats.upcomingAppointments ?? 0} icon={CalendarCheck} />
         <MetricCard label="Completed Visits" value={stats.completedAppointments ?? 0} icon={CheckCircle2} accent="text-emerald-700 bg-emerald-50" />
         <MetricCard label="Unread Notifications" value={stats.unreadNotifications ?? 0} icon={Bell} accent="text-amber-700 bg-amber-50" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <ChartCard title="Appointment History Timeline" subtitle="Your scheduled vs completed visits" loading={loadingCharts} empty={!(charts.appointmentTimeline?.length)}>
+          <AnalyticsLineChart
+            data={charts.appointmentTimeline || []}
+            xKey="period"
+            lines={[
+              { key: 'appointments', label: 'Booked', color: '#0284C7' },
+              { key: 'completed', label: 'Completed', color: '#0F766E' },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard title="Appointment Status Overview" subtitle="Current breakdown of your appointments" loading={loadingCharts} empty={!(charts.upcomingOverview?.length)}>
+          <AnalyticsDonutChart data={charts.upcomingOverview || []} />
+        </ChartCard>
+        <ChartCard title="Visit History by Department" subtitle="Departments you have visited" loading={loadingCharts} empty={!(charts.visitHistory?.length)}>
+          <AnalyticsBarChart data={charts.visitHistory || []} xKey="name" bars={[{ key: 'visits', label: 'Visits', color: '#0F766E' }]} />
+        </ChartCard>
+        <ChartCard title="Personal Billing Summary" subtitle="Invoice totals by payment status ($)" loading={loadingCharts} empty={!(charts.billingSummary?.length)}>
+          <AnalyticsBarChart data={charts.billingSummary || []} xKey="name" bars={[{ key: 'amount', label: 'Amount ($)', color: '#10B981' }]} />
+        </ChartCard>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">

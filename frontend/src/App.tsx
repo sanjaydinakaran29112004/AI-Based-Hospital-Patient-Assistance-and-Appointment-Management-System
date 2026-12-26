@@ -32,7 +32,7 @@ import {
 } from './pages/reception/ReceptionPortal';
 
 import {
-  AdminDashboard, AdminBranchesPage, AdminDepartmentsPage, AdminDoctorsPage,
+  AdminDashboard, AdminBranchesPage, CreateBranchAdminPage, AdminDepartmentsPage, AdminDoctorsPage,
   AdminReceptionistsPage, AdminPatientsPage, AdminUsersPage, AdminAppointmentsPage,
   AdminKbFaqsPage, AdminReportsPage, AdminAuditSettingsPage,
 } from './pages/admin/AdminPortal';
@@ -127,6 +127,7 @@ export default function App() {
         <Route path="/admin" element={<ProtectedRoute allowedRoles={['super_admin']}><DashboardLayout /></ProtectedRoute>}>
           <Route path="dashboard" element={<AdminDashboard />} />
           <Route path="branches" element={<AdminBranchesPage />} />
+          <Route path="branches/new" element={<CreateBranchAdminPage />} />
           <Route path="departments" element={<AdminDepartmentsPage />} />
           <Route path="doctors" element={<AdminDoctorsPage />} />
           <Route path="receptionists" element={<AdminReceptionistsPage />} />

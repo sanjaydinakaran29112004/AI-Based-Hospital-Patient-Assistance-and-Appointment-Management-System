@@ -31,6 +31,7 @@ const faqSchema = new Schema(
     question: { type: String, required: true, trim: true },
     answer: { type: String, required: true, trim: true },
     category: { type: String, default: 'General', trim: true },
+    branch: { type: Schema.Types.ObjectId, ref: 'HospitalBranch', default: null },
     isActive: { type: Boolean, default: true },
     displayOrder: { type: Number, default: 0 },
   },
@@ -44,6 +45,7 @@ const knowledgeBaseSchema = new Schema(
     content: { type: String, required: true, trim: true },
     category: { type: String, default: 'Hospital Policy', trim: true },
     sourceRef: { type: String, default: 'MedCare Admin Policy' },
+    branch: { type: Schema.Types.ObjectId, ref: 'HospitalBranch', default: null },
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

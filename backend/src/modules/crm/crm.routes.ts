@@ -52,29 +52,52 @@ const settingsUpdateSchema = z.object({
 
 // --- FAQs ---
 router.get('/faqs', asyncHandler(async (req, res) => {
-  const filter = req.query.includeInactive === 'true' ? {} : { isActive: true };
-  const faqs = await FAQ.find(filter).sort({ displayOrder: 1, createdAt: -1 });
+  const filter: any = req.query.includeInactive === 'true' ? {} : { isActive: true };
+  if (req.query.branch) {
+    filter.$or = [{ branch: null }, { branch: { $exists: false } }, { branch: req.query.branch }];
+  } else if (req.query.scope !== 'all') {
+    filter.$or = [{ branch: null }, { branch: { $exists: false } }];
+  }
+  const faqs = await FAQ.find(filter).populate('branch', 'name code').sort({ displayOrder: 1, createdAt: -1 });
   res.status(200).json({ success: true, data: faqs });
 }));
-router.post('/faqs', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req, res) => {
-  const faq = await FAQ.create(req.body);
+router.post('/faqs', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res) => {
+  const branch = req.user!.role === 'hospital_admin' ? getBranchScope(req.user) : (req.body.branch || null);
+  const faq = await FAQ.create({ ...req.body, branch });
   res.status(201).json({ success: true, data: faq });
 }));
-router.delete('/faqs/:id', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req, res) => {
+router.delete('/faqs/:id', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res, next) => {
+  const existing = await FAQ.findById(req.params.id);
+  if (!existing) return next(new AppError('FAQ not found.', 404));
+  if (req.user!.role === 'hospital_admin' && existing.branch?.toString() !== getBranchScope(req.user)) {
+    return next(new AppError('Forbidden: hospital admins can only delete FAQs belonging to their branch.', 403));
+  }
   await FAQ.findByIdAndDelete(req.params.id);
   res.status(200).json({ success: true, message: 'FAQ deleted' });
 }));
 
 // --- Knowledge Base ---
-router.get('/knowledge-base', asyncHandler(async (_req, res) => {
-  const items = await KnowledgeBase.find({ isActive: true }).sort({ createdAt: -1 });
+router.get('/knowledge-base', asyncHandler(async (req, res) => {
+  const filter: any = { isActive: true };
+  if (req.query.branch) {
+    filter.$or = [{ branch: null }, { branch: { $exists: false } }, { branch: req.query.branch }];
+  } else if (req.query.scope !== 'all') {
+    filter.$or = [{ branch: null }, { branch: { $exists: false } }];
+  }
+  const items = await KnowledgeBase.find(filter).populate('branch', 'name code').sort({ createdAt: -1 });
   res.status(200).json({ success: true, data: items });
 }));
-router.post('/knowledge-base', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req, res) => {
-  const item = await KnowledgeBase.create(req.body);
+router.post('/knowledge-base', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res) => {
+  const branch = req.user!.role === 'hospital_admin' ? getBranchScope(req.user) : (req.body.branch || null);
+  const item = await KnowledgeBase.create({ ...req.body, branch });
   res.status(201).json({ success: true, data: item });
 }));
-router.delete('/knowledge-base/:id', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req, res) => {
+router.delete('/knowledge-base/:id', protect, authorizeRoles('super_admin', 'hospital_admin'), asyncHandler(async (req: AuthRequest, res, next) => {
+  const existing = await KnowledgeBase.findById(req.params.id);
+  if (!existing) return next(new AppError('Knowledge base entry not found.', 404));
+  if (req.user!.role === 'hospital_admin' && existing.branch?.toString() !== getBranchScope(req.user)) {
+    return next(new AppError('Forbidden: hospital admins can only delete entries belonging to their branch.', 403));
+  }
   await KnowledgeBase.findByIdAndDelete(req.params.id);
   res.status(200).json({ success: true, message: 'Knowledge base entry deleted' });
 }));
@@ -138,7 +161,9 @@ router.get('/feedback', protect, asyncHandler(async (req: AuthRequest, res, next
     filter.patient = p ? p._id : null;
   } else if (req.user!.role === 'hospital_admin') {
     filter.branch = getBranchScope(req.user);
-  } else if (req.user!.role !== 'super_admin') {
+  } else if (req.user!.role === 'super_admin') {
+    if (req.query.branch) filter.branch = req.query.branch;
+  } else {
     return next(new AppError('Forbidden: insufficient privileges to view feedback.', 403));
   }
   const items = await Feedback.find(filter)
@@ -185,10 +210,12 @@ router.get('/tickets', protect, asyncHandler(async (req: AuthRequest, res, next)
     filter.user = req.user!._id;
   } else if (req.user!.role === 'hospital_admin' || req.user!.role === 'receptionist') {
     filter.branch = getBranchScope(req.user);
-  } else if (req.user!.role !== 'super_admin') {
+  } else if (req.user!.role === 'super_admin') {
+    if (req.query.branch) filter.branch = req.query.branch;
+  } else {
     return next(new AppError('Forbidden: insufficient privileges to view support tickets.', 403));
   }
-  const tickets = await SupportTicket.find(filter).populate('user', 'name email').sort({ createdAt: -1 });
+  const tickets = await SupportTicket.find(filter).populate('user', 'name email').populate('branch', 'name code').sort({ createdAt: -1 });
   res.status(200).json({ success: true, data: tickets });
 }));
 router.post('/tickets', protect, validateBody(ticketCreateSchema), asyncHandler(async (req: AuthRequest, res) => {
@@ -252,8 +279,10 @@ router.patch('/tickets/:id/status', protect, authorizeRoles('super_admin', 'hosp
 }));
 
 // --- Audit Logs, Roles, Settings, Website Content ---
-router.get('/audit-logs', protect, authorizeRoles('super_admin'), asyncHandler(async (_req, res) => {
-  const logs = await AuditLog.find().populate('actor', 'name email role').sort({ createdAt: -1 }).limit(100);
+router.get('/audit-logs', protect, authorizeRoles('super_admin'), asyncHandler(async (req, res) => {
+  const filter: any = {};
+  if (req.query.branch) filter.branch = req.query.branch;
+  const logs = await AuditLog.find(filter).populate('actor', 'name email role').populate('branch', 'name code').sort({ createdAt: -1 }).limit(100);
   res.status(200).json({ success: true, data: logs });
 }));
 router.get('/roles', protect, authorizeRoles('super_admin'), asyncHandler(async (_req, res) => {
@@ -678,7 +707,7 @@ router.get('/dashboard/stats', protect, asyncHandler(async (req: AuthRequest, re
       Patient.countDocuments(branchId ? { primaryBranch: branchId } : {}),
       Doctor.countDocuments(docFilter),
       Department.countDocuments(branchId ? { isActive: true, branches: branchId } : { isActive: true }),
-      HospitalBranch.countDocuments({ isActive: true }),
+      branchId ? Promise.resolve(1) : HospitalBranch.countDocuments({ isActive: true }),
       Appointment.countDocuments({ ...aptFilter, appointmentDate: todayStr }),
       Appointment.countDocuments({ ...aptFilter, status: 'Pending' }),
       Appointment.countDocuments({ ...aptFilter, status: 'Confirmed' }),
@@ -703,6 +732,34 @@ router.get('/dashboard/stats', protect, asyncHandler(async (req: AuthRequest, re
         .limit(8),
     ]);
 
+    let branchComparison: any[] = [];
+    if (role === 'super_admin' && !branchId) {
+      const branches = await HospitalBranch.find({ isActive: true }).select('name code city').lean();
+      branchComparison = await Promise.all(
+        branches.map(async (b: any) => {
+          const [bPatients, bDoctors, bApts, bRev] = await Promise.all([
+            Patient.countDocuments({ primaryBranch: b._id }),
+            Doctor.countDocuments({ branch: b._id, isActive: true }),
+            Appointment.countDocuments({ branch: b._id }),
+            Invoice.aggregate([
+              { $match: { branch: b._id, paymentStatus: 'Paid' } },
+              { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+            ]),
+          ]);
+          return {
+            branchId: b._id,
+            name: b.name,
+            code: b.code,
+            city: b.city,
+            patients: bPatients,
+            activeDoctors: bDoctors,
+            appointments: bApts,
+            revenue: bRev[0]?.total || 0,
+          };
+        })
+      );
+    }
+
     return res.status(200).json({
       success: true,
       role,
@@ -720,6 +777,7 @@ router.get('/dashboard/stats', protect, asyncHandler(async (req: AuthRequest, re
         operationalRevenue: paidInvoices[0]?.totalRevenue || 0,
       },
       recentAppointments,
+      branchComparison,
     });
   }
 
@@ -775,11 +833,280 @@ router.get('/dashboard/stats', protect, asyncHandler(async (req: AuthRequest, re
       .limit(6),
   ]);
 
+    res.status(200).json({
+      success: true,
+      role,
+      stats: { upcomingAppointments, completedAppointments, unreadNotifications },
+      recentAppointments,
+    });
+  })
+);
+
+// --- Role-Specific Interactive Dashboard Analytics ---
+router.get('/dashboard/analytics', protect, asyncHandler(async (req: AuthRequest, res) => {
+  const role = req.user!.role;
+  const range = String(req.query.range || '30d');
+  const now = new Date();
+  const start = new Date(now);
+  if (range === 'today') start.setHours(0, 0, 0, 0);
+  else if (range === '7d') start.setDate(start.getDate() - 6);
+  else if (range === '12m') start.setMonth(start.getMonth() - 11, 1);
+  else start.setDate(start.getDate() - 29);
+
+  const startDateStr = start.toISOString().slice(0, 10);
+  const periodSliceLen = range === '12m' ? 7 : 10; // YYYY-MM vs YYYY-MM-DD
+  const dateFormat = range === '12m' ? '%Y-%m' : '%Y-%m-%d';
+
+  if (role === 'super_admin') {
+    const branchId = getBranchScope(req.user, req.query.branch ? String(req.query.branch) : undefined);
+    const branchObjId = branchId ? new mongoose.Types.ObjectId(branchId) : null;
+    const aptMatch: any = { appointmentDate: { $gte: startDateStr }, ...(branchObjId && { branch: branchObjId }) };
+    const invMatch: any = { paymentStatus: 'Paid', createdAt: { $gte: start }, ...(branchObjId && { branch: branchObjId }) };
+
+    const [branches, aptTrends, revTrends, statusDist] = await Promise.all([
+      HospitalBranch.find(branchObjId ? { _id: branchObjId } : { isActive: true }).select('name code').lean(),
+      Appointment.aggregate([
+        { $match: aptMatch },
+        {
+          $group: {
+            _id: { $substrBytes: ['$appointmentDate', 0, periodSliceLen] },
+            appointments: { $sum: 1 },
+            completed: { $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, 1, 0] } },
+          },
+        },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, period: '$_id', appointments: 1, completed: 1 } },
+      ]),
+      Invoice.aggregate([
+        { $match: invMatch },
+        {
+          $group: {
+            _id: { $dateToString: { format: dateFormat, date: '$createdAt' } },
+            revenue: { $sum: '$totalAmount' },
+          },
+        },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, period: '$_id', revenue: 1 } },
+      ]),
+      Appointment.aggregate([
+        { $match: aptMatch },
+        { $group: { _id: '$status', value: { $sum: 1 } } },
+        { $project: { _id: 0, name: '$_id', value: 1 } },
+      ]),
+    ]);
+
+    const [branchPatientComparison, staffDistribution] = await Promise.all([
+      Promise.all(
+        branches.map(async (b: any) => ({
+          name: b.code,
+          fullName: b.name,
+          patients: await Patient.countDocuments({ primaryBranch: b._id }),
+          appointments: await Appointment.countDocuments({ branch: b._id, appointmentDate: { $gte: startDateStr } }),
+        }))
+      ),
+      Promise.all(
+        branches.map(async (b: any) => ({
+          name: b.code,
+          doctors: await Doctor.countDocuments({ branch: b._id, isActive: true }),
+          receptionists: await Receptionist.countDocuments({ branch: b._id, isActive: true }),
+        }))
+      ),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      role,
+      range,
+      charts: { branchPatientComparison, appointmentTrends: aptTrends, revenueAnalytics: revTrends, statusDistribution: statusDist, staffDistribution },
+    });
+  }
+
+  if (role === 'hospital_admin') {
+    const branchId = getBranchScope(req.user);
+    const branchObjId = new mongoose.Types.ObjectId(branchId!);
+    const aptMatch: any = { branch: branchObjId, appointmentDate: { $gte: startDateStr } };
+
+    const [dailyRegistrations, deptApts, statusDist, revenueTrends, activeAvailDocs, unavailDocs] = await Promise.all([
+      Patient.aggregate([
+        { $match: { primaryBranch: branchObjId, createdAt: { $gte: start } } },
+        { $group: { _id: { $dateToString: { format: dateFormat, date: '$createdAt' } }, registrations: { $sum: 1 } } },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, period: '$_id', registrations: 1 } },
+      ]),
+      Appointment.aggregate([
+        { $match: aptMatch },
+        { $group: { _id: '$department', appointments: { $sum: 1 } } },
+        { $lookup: { from: 'departments', localField: '_id', foreignField: '_id', as: 'dept' } },
+        { $unwind: '$dept' },
+        { $project: { _id: 0, name: '$dept.name', appointments: 1 } },
+        { $sort: { appointments: -1 } },
+      ]),
+      Appointment.aggregate([
+        { $match: aptMatch },
+        { $group: { _id: '$status', value: { $sum: 1 } } },
+        { $project: { _id: 0, name: '$_id', value: 1 } },
+      ]),
+      Invoice.aggregate([
+        { $match: { branch: branchObjId, paymentStatus: 'Paid', createdAt: { $gte: start } } },
+        { $group: { _id: { $dateToString: { format: dateFormat, date: '$createdAt' } }, revenue: { $sum: '$totalAmount' } } },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, period: '$_id', revenue: 1 } },
+      ]),
+      Doctor.countDocuments({ branch: branchObjId, isActive: true, isAvailable: true }),
+      Doctor.countDocuments({ branch: branchObjId, isActive: true, isAvailable: false }),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      role,
+      range,
+      charts: {
+        dailyRegistrations,
+        departmentDistribution: deptApts,
+        statusDistribution: statusDist,
+        revenueTrends,
+        doctorAvailability: [
+          { name: 'Available', value: activeAvailDocs },
+          { name: 'Unavailable', value: unavailDocs },
+        ].filter((x) => x.value > 0),
+      },
+    });
+  }
+
+  if (role === 'doctor') {
+    const doc = await Doctor.findOne({ user: req.user!._id });
+    if (!doc) return res.status(200).json({ success: true, role, range, charts: {} });
+
+    const aptMatch: any = { doctor: doc._id, appointmentDate: { $gte: startDateStr } };
+    const [dailyConsultations, statusDist, consultationHistory] = await Promise.all([
+      Appointment.aggregate([
+        { $match: aptMatch },
+        {
+          $group: {
+            _id: { $substrBytes: ['$appointmentDate', 0, periodSliceLen] },
+            total: { $sum: 1 },
+            completed: { $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, 1, 0] } },
+          },
+        },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, period: '$_id', total: 1, completed: 1 } },
+      ]),
+      Appointment.aggregate([
+        { $match: aptMatch },
+        { $group: { _id: '$status', value: { $sum: 1 } } },
+        { $project: { _id: 0, name: '$_id', value: 1 } },
+      ]),
+      QueueToken.aggregate([
+        { $match: { doctor: doc._id, createdAt: { $gte: start } } },
+        { $group: { _id: '$status', value: { $sum: 1 } } },
+        { $project: { _id: 0, name: '$_id', value: 1 } },
+      ]),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      role,
+      range,
+      charts: {
+        dailyConsultations,
+        weeklyVisitTrends: dailyConsultations,
+        statusDistribution: statusDist,
+        consultationHistory,
+      },
+    });
+  }
+
+  if (role === 'receptionist') {
+    const branchId = getBranchScope(req.user);
+    const branchObjId = new mongoose.Types.ObjectId(branchId!);
+    const aptMatch: any = { branch: branchObjId, appointmentDate: { $gte: startDateStr } };
+
+    const [dailyRegistrations, bookingTrends, queueStats, waitingCount, completedCount] = await Promise.all([
+      Patient.aggregate([
+        { $match: { primaryBranch: branchObjId, createdAt: { $gte: start } } },
+        { $group: { _id: { $dateToString: { format: dateFormat, date: '$createdAt' } }, registrations: { $sum: 1 } } },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, period: '$_id', registrations: 1 } },
+      ]),
+      Appointment.aggregate([
+        { $match: aptMatch },
+        {
+          $group: {
+            _id: { $substrBytes: ['$appointmentDate', 0, periodSliceLen] },
+            online: { $sum: { $cond: [{ $eq: ['$bookingType', 'Online'] }, 1, 0] } },
+            walkIn: { $sum: { $cond: [{ $eq: ['$bookingType', 'Walk-In'] }, 1, 0] } },
+          },
+        },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, period: '$_id', online: 1, walkIn: 1 } },
+      ]),
+      QueueToken.aggregate([
+        { $match: { branch: branchObjId, createdAt: { $gte: start } } },
+        { $group: { _id: '$status', value: { $sum: 1 } } },
+        { $project: { _id: 0, name: '$_id', value: 1 } },
+      ]),
+      Appointment.countDocuments({ ...aptMatch, status: { $in: ['Pending', 'Confirmed', 'Checked In', 'Waiting'] } }),
+      Appointment.countDocuments({ ...aptMatch, status: 'Completed' }),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      role,
+      range,
+      charts: {
+        dailyRegistrations,
+        bookingTrends,
+        waitingVsCompleted: [
+          { name: 'Waiting / Active', value: waitingCount },
+          { name: 'Completed', value: completedCount },
+        ].filter((x) => x.value > 0),
+        queueStats,
+      },
+    });
+  }
+
+  // Patient
+  const pat = await Patient.findOne({ user: req.user!._id });
+  if (!pat) return res.status(200).json({ success: true, role, range, charts: {} });
+
+  const aptMatch: any = { patient: pat._id, hiddenFromPatient: { $ne: true }, appointmentDate: { $gte: startDateStr } };
+  const [appointmentTimeline, upcomingOverview, visitHistory, billingSummary] = await Promise.all([
+    Appointment.aggregate([
+      { $match: aptMatch },
+      {
+        $group: {
+          _id: { $substrBytes: ['$appointmentDate', 0, periodSliceLen] },
+          appointments: { $sum: 1 },
+          completed: { $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, 1, 0] } },
+        },
+      },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, period: '$_id', appointments: 1, completed: 1 } },
+    ]),
+    Appointment.aggregate([
+      { $match: aptMatch },
+      { $group: { _id: '$status', value: { $sum: 1 } } },
+      { $project: { _id: 0, name: '$_id', value: 1 } },
+    ]),
+    Appointment.aggregate([
+      { $match: { patient: pat._id, hiddenFromPatient: { $ne: true } } },
+      { $group: { _id: '$department', visits: { $sum: 1 } } },
+      { $lookup: { from: 'departments', localField: '_id', foreignField: '_id', as: 'dept' } },
+      { $unwind: '$dept' },
+      { $project: { _id: 0, name: '$dept.name', visits: 1 } },
+    ]),
+    Invoice.aggregate([
+      { $match: { patient: pat._id } },
+      { $group: { _id: '$paymentStatus', amount: { $sum: '$totalAmount' }, count: { $sum: 1 } } },
+      { $project: { _id: 0, name: '$_id', amount: 1, count: 1 } },
+    ]),
+  ]);
+
   res.status(200).json({
     success: true,
     role,
-    stats: { upcomingAppointments, completedAppointments, unreadNotifications },
-    recentAppointments,
+    range,
+    charts: { appointmentTimeline, upcomingOverview, visitHistory, billingSummary },
   });
 }));
 

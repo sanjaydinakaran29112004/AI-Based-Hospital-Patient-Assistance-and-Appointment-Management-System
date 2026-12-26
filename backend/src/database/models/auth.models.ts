@@ -5,6 +5,7 @@ import { UserRole } from '../../common/permissions';
 export interface IUser extends Document {
   name: string;
   email: string;
+  username?: string;
   password: string;
   role: UserRole;
   permissions: string[];
@@ -19,6 +20,7 @@ const userSchema = new Schema<IUser>(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    username: { type: String, trim: true, lowercase: true, sparse: true, unique: true },
     password: { type: String, required: true, minlength: 6, select: false },
     role: {
       type: String,
